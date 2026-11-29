@@ -7,7 +7,7 @@ Hear selected text and screen regions aloud on your Mac.
 
 Use a shortcut to listen to a selection, or drag around text you cannot select, such as a scanned page. Text recognition and speech run on your Mac.
 
-<a href="https://chapa.thecreativetoken.com/u/juan294"><img src="https://chapa.thecreativetoken.com/u/juan294/badge.svg" alt="Juan González’s Chapa impact badge" width="360" /></a>
+<a href="https://chapa.thecreativetoken.com/u/juan294"><img src="https://chapa.thecreativetoken.com/u/juan294/badge.svg" alt="Juan González’s Chapa impact badge" width="100%" /></a>
 
 ## Get started
 
