@@ -1,0 +1,4 @@
+[
+  {"name": "CaptaloTests.xctest", "coveredLines": 9, "executableLines": 10, "lineCoverage": 0.9},
+  {"name": "Captalo.app", "coveredLines": 13, "executableLines": 14, "lineCoverage": 0.9285714285714286}
+]

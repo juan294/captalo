@@ -1,0 +1,158 @@
+{
+  "schema_version": 1,
+  "integration_branch": "develop",
+  "remote": "origin",
+  "verification_command": [
+    "python3",
+    ".rpi/scripts/rpi-verify.py"
+  ],
+  "verification_checks": [
+    {
+      "name": "whitespace",
+      "argv": [
+        "git",
+        "diff",
+        "--check",
+        "30e0dfbf2cfbef01b8c462bfec2452b3c0295a61"
+      ]
+    },
+    {
+      "name": "rpi-installation",
+      "argv": [
+        "python3",
+        ".rpi/scripts/rpi-distribution.py",
+        "check",
+        "--source",
+        "/Users/juan/code/cc-rpi",
+        "--target",
+        ".",
+        "--harness",
+        "both",
+        "--route",
+        "direct"
+      ]
+    },
+    {
+      "name": "explain-qualification",
+      "argv": [
+        "Scripts/explain-qualify"
+      ]
+    },
+    {
+      "name": "explain-comparison-rehearsal",
+      "argv": [
+        "python3",
+        "Scripts/tests/rehearse_explain_recovery.py"
+      ]
+    },
+    {
+      "name": "core-test-debug",
+      "argv": [
+        "make",
+        "test-core-debug"
+      ]
+    },
+    {
+      "name": "core-test-release",
+      "argv": [
+        "make",
+        "test-core-release"
+      ]
+    },
+    {
+      "name": "speech-test-debug",
+      "argv": [
+        "make",
+        "test-speech-debug"
+      ]
+    },
+    {
+      "name": "speech-test-release",
+      "argv": [
+        "make",
+        "test-speech-release"
+      ]
+    },
+    {
+      "name": "app-build-debug",
+      "argv": [
+        "make",
+        "build-unsigned-debug"
+      ]
+    },
+    {
+      "name": "app-build-release",
+      "argv": [
+        "make",
+        "build-unsigned-release"
+      ]
+    },
+    {
+      "name": "app-test-debug",
+      "argv": [
+        "make",
+        "test-app"
+      ]
+    },
+    {
+      "name": "panel-render",
+      "argv": [
+        "make",
+        "panel-render"
+      ]
+    },
+    {
+      "name": "shell-audit",
+      "argv": [
+        "make",
+        "shell-audit"
+      ]
+    },
+    {
+      "name": "bundle-check",
+      "argv": [
+        "make",
+        "bundle-check"
+      ]
+    },
+    {
+      "name": "offline-test",
+      "argv": [
+        "make",
+        "offline-test"
+      ]
+    },
+    {
+      "name": "completeness-test",
+      "argv": [
+        "make",
+        "completeness-test"
+      ]
+    },
+    {
+      "name": "ocr-probe",
+      "argv": [
+        "make",
+        "ocr-probe"
+      ]
+    },
+    {
+      "name": "log-audit",
+      "argv": [
+        "make",
+        "log-audit"
+      ]
+    },
+    {
+      "name": "script-test",
+      "argv": [
+        "make",
+        "script-test"
+      ]
+    }
+  ],
+  "production_branches": [
+    "main"
+  ],
+  "require_verification_receipt": false
+}

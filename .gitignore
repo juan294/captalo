@@ -7,3 +7,19 @@ xcuserdata/
 
 # Xcode resolves this locally from Package.resolved.
 SourcePackages/
+
+# Cáptalo local workspace, evidence, and generated index (added 2026-11-13).
+.local/
+.rpi/local/
+logs/
+docs/agents/
+graphify-out
+.env
+.env.*
+!.env.example
+
+# Local hook event log (machine-specific; ignored across the fleet).
+.claude/metrics/
+
+# Python bytecode from Scripts/ tests.
+__pycache__/

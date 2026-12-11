@@ -1,0 +1,66 @@
+name: CI
+
+# Pushes to main and owner-authorized manual runs only (Sutura decision
+# 2026-11-20, trigger addendum 2026-11-28). Local `make verify` gates develop.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gate:
+    name: Gate (unsigned)
+    # Standard-size image only; xcode-27-xlarge is billed even on public repositories.
+    runs-on: xcode-27
+    timeout-minutes: 60
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Toolchain
+        run: |
+          xcodebuild -version
+          swift --version
+          command -v xcbeautify >/dev/null || brew install xcbeautify
+      - name: Cache pinned voice files
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .local/models
+          key: models-${{ hashFiles('Models.manifest.json') }}
+      - name: whitespace
+        run: git diff --check 30e0dfbf2cfbef01b8c462bfec2452b3c0295a61
+      - run: make test-core-debug
+      - run: make test-core-release
+      - run: make test-speech-debug
+      - run: make test-speech-release
+      - run: make build-unsigned-debug
+      - run: make build-unsigned-release
+      - run: make shell-audit
+      - run: make bundle-check
+      - run: make offline-test
+      - run: make completeness-test
+      # ocr-probe stays local: Vision document recognition fails with
+      # unknownError on the hosted VM (run 44737348486).
+      # These two run after an earlier failure so each gets a hosted result;
+      # a failure above still fails the job.
+      - run: make log-audit
+        if: ${{ !cancelled() }}
+      - run: make script-test
+        if: ${{ !cancelled() }}
+      - name: Build logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: build-logs
+          path: .local/build/logs
+          retention-days: 7

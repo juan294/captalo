@@ -1,0 +1,285 @@
+#!/usr/bin/env python3
+"""Verify frozen synthetic Explain evidence offline. Does not call providers."""
+
+import argparse
+import hashlib
+import json
+import re
+import runpy
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+FIXTURES = ROOT / "Tests/ExplainQualification"
+QUALIFICATION = ROOT / "Qualification/Explain"
+PROVIDERS = ("openai", "anthropic")
+FIXTURE_FILES = {"cases.json", "held-out.json", "sources.json", "facts.json", "required-facts.json", "RUBRIC.md"}
+ROW_FIELDS = {
+    "id", "configuration_sha256", "source_sha256", "answer_sha256", "natural_stop",
+    "source_words", "answer_words", "verdict", "covered_facts", "missing_facts",
+    "near_verbatim", "ambiguous",
+}
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def require(condition, reason):
+    if not condition:
+        raise ValueError(reason)
+
+
+def unique_object(pairs):
+    result = {}
+    for key, value in pairs:
+        require(key not in result, f"duplicate JSON key {key!r}")
+        result[key] = value
+    return result
+
+
+def load(path):
+    return json.loads(path.read_bytes(), object_pairs_hook=unique_object)
+
+
+def require_fields(obj, expected, label):
+    require(isinstance(obj, dict) and set(obj) == expected, f"{label}: unexpected or missing fields")
+
+
+def load_fixtures(directory):
+    manifest_path = directory / "manifest.json"
+    manifest = load(manifest_path)
+    require(manifest["schema_version"] == 1, "unsupported manifest version")
+    require_fields(manifest["files"], FIXTURE_FILES, "manifest files")
+    for name, expected in manifest["files"].items():
+        require(sha((directory / name).read_bytes()) == expected, f"{name}: fixture digest mismatch")
+
+    corpus = load(directory / "cases.json")
+    held_out = load(directory / "held-out.json")
+    sources = load(directory / "sources.json")
+    facts = load(directory / "facts.json")
+    counts = manifest["counts"]
+    require(len(corpus) == 70, "expected 70 frozen corpus cases")
+    cases = corpus + held_out
+    require(len({case["id"] for case in cases}) == len(cases), "duplicate fixture case ID")
+    for subset, suites in [(corpus, {"corpus"}), (held_out, {"held-out", "learner-blocked"})]:
+        for case in subset:
+            require(case["suite"] in suites, f"{case['id']}: misplaced fixture suite")
+            require(case["depth"] in {"simple", "middle", "detailed"}, f"{case['id']}: unknown depth")
+            require(case["style"] in {"plain", "metaphors", "examples", "picture"}, f"{case['id']}: unknown style")
+            fixture = case["fixture"]
+            require(isinstance(sources[fixture], str) and sources[fixture].strip(),
+                    f"{fixture}: missing source")
+            fact_list = facts[fixture]
+            require(isinstance(fact_list, list) and fact_list and
+                    all(isinstance(fact, str) and fact.strip() for fact in fact_list),
+                    f"{fixture}: empty or malformed fact sheet")
+    for suite in ("corpus", "held-out", "learner-blocked"):
+        count = sum(case["suite"] == suite for case in cases)
+        require(count > 0 and count == counts[suite], f"{suite}: manifest count mismatch")
+    require(len(sources["document3000"].split()) == 3000, "long corpus fixture must have 3,000 words")
+    return cases, sources, facts, sha(manifest_path.read_bytes())
+
+
+def verify_receipt(receipt, cases, sources, facts, configuration_hash, fixture_hash,
+                   expected_model, required_facts, *, record_negative=False):
+    misses = []
+    require_fields(receipt, {"schema_version", "configuration_sha256", "fixtures_sha256", "observed_model", "rows"},
+                   "receipt")
+    require(type(receipt["schema_version"]) is int and receipt["schema_version"] == 1, "unknown receipt version")
+    require(receipt["configuration_sha256"] == configuration_hash, "configuration digest mismatch")
+    require(receipt["fixtures_sha256"] == fixture_hash, "fixture manifest digest mismatch")
+    require(receipt["observed_model"] == expected_model, "observed model differs from frozen revision")
+    require(isinstance(receipt["rows"], list), "invalid receipt rows")
+
+    expected = {case["id"]: case for case in cases if case["suite"] != "learner-blocked"}
+    seen = set()
+    for row in receipt["rows"]:
+        require_fields(row, ROW_FIELDS, "receipt row")
+        case_id = row["id"]
+        require(isinstance(case_id, str) and case_id in expected, f"unexpected case {case_id!r}")
+        require(case_id not in seen, f"{case_id}: duplicate verdict")
+        seen.add(case_id)
+        case = expected[case_id]
+        fixture = case["fixture"]
+        source = sources[fixture]
+        require(row["configuration_sha256"] == configuration_hash, f"{case_id}: stale configuration digest")
+        require(row["source_sha256"] == sha(source.encode("utf-8")), f"{case_id}: source digest mismatch")
+        require(isinstance(row["answer_sha256"], str) and re.fullmatch(r"[0-9a-f]{64}", row["answer_sha256"]),
+                f"{case_id}: invalid answer digest")
+        require(type(row["source_words"]) is int and row["source_words"] == len(source.split()),
+                f"{case_id}: source count mismatch")
+        require(type(row["answer_words"]) is int and row["answer_words"] > 0, f"{case_id}: invalid answer count")
+        require(type(row["natural_stop"]) is bool and type(row["ambiguous"]) is bool, f"{case_id}: invalid stop or ambiguity flag")
+        require(row["verdict"] in ("pass", "fail", "uncertain"), f"{case_id}: invalid verdict")
+        if not row["natural_stop"]:
+            misses.append(f"{case_id}: missing natural stop")
+        if row["verdict"] != "pass":
+            misses.append(f"{case_id}: blind verdict {row['verdict']}")
+        if row["ambiguous"]:
+            misses.append(f"{case_id}: ambiguous explanation")
+        require(type(row["near_verbatim"]) is bool, f"{case_id}: invalid near-verbatim flag")
+
+        covered, missing = row["covered_facts"], row["missing_facts"]
+        require(isinstance(covered, list) and isinstance(missing, list), f"{case_id}: invalid fact coverage")
+        indices = covered + missing
+        require(all(type(index) is int for index in indices) and
+                sorted(indices) == list(range(len(facts[fixture]))), f"{case_id}: incomplete or duplicate fact coverage")
+        essential_omissions = sorted(set(missing) & set(required_facts[fixture]))
+        if essential_omissions:
+            misses.append(f"{case_id}: missing facts {essential_omissions}")
+        if case["depth"] == "middle" and row["answer_words"] >= row["source_words"]:
+            misses.append(f"{case_id}: Middle answer must be shorter")
+    require(seen == set(expected), f"missing cases: {', '.join(sorted(set(expected) - seen))}")
+    if record_negative is None:
+        return misses
+    if record_negative:
+        require(bool(misses), "passing quality cannot be filed as a negative result")
+    else:
+        require(not misses, "; ".join(misses))
+    return misses
+
+
+def read_required_facts(facts, directory=None):
+    required = load((directory or FIXTURES) / "required-facts.json")
+    require(set(required) == set(facts), "required fact sheets do not cover all sources")
+    for name, indices in required.items():
+        require(isinstance(indices, list) and indices and
+                all(type(i) is int and 0 <= i < len(facts[name]) for i in indices) and
+                len(indices) == len(set(indices)), f"{name}: invalid required facts")
+    return required
+
+
+def check_config(path, fixture_hash=None, *, allow_archived=False):
+    snapshot = path.read_bytes()
+    identity = sha(snapshot)
+    config = json.loads(snapshot, object_pairs_hook=unique_object)
+    provider = config["provider"]
+    require(provider in PROVIDERS, "unknown candidate provider")
+    canonical = QUALIFICATION / "candidates" / f"{provider}.json"
+    archived = QUALIFICATION / "rejected/configurations" / f"{identity}.json"
+    if not (allow_archived and path.resolve() == archived.resolve()):
+        require(snapshot == canonical.read_bytes(), "unrecognized candidate configuration")
+    require(re.fullmatch(r"[0-9a-f]{64}", config["fixtures_sha256"]), "invalid candidate fixture digest")
+    if fixture_hash is not None:
+        require(config["fixtures_sha256"] == fixture_hash, "candidate fixture digest mismatch")
+    require(config["instruction_sha256"] == sha(config["instruction"].encode()), "candidate instruction digest mismatch")
+    return identity, config
+
+
+def check_rejections(active, cases, sources, facts, fixture_hash, required):
+    directory = QUALIFICATION / "rejected"
+    for record in sorted(directory.glob("*.json")):
+        identity = record.stem
+        archived = directory / "configurations" / record.name
+        config_path = archived if archived.exists() else active.get(identity)
+        require(config_path is not None, f"{record.name}: missing rejected candidate configuration")
+        config_hash, config = check_config(config_path, allow_archived=True)
+        receipt = load(record)
+        require(config_hash == receipt["configuration_sha256"] == identity, "rejected record configuration digest mismatch")
+        require(receipt["fixtures_sha256"] == config["fixtures_sha256"], "rejected record fixture binding mismatch")
+        require(receipt["observed_model"] == config["revision"], "rejected record model mismatch")
+        if receipt["fixtures_sha256"] != fixture_hash:
+            require(isinstance(receipt["rows"], list) and receipt["rows"] and
+                    all(row["configuration_sha256"] == identity for row in receipt["rows"]),
+                    "historical rows differ from archived configuration")
+            print(f"UNVERIFIED {config['provider']} {identity[:12]}: historical fixtures unavailable "
+                  f"({receipt['fixtures_sha256']})")
+            continue
+        misses = verify_receipt(receipt, cases, sources, facts, identity, fixture_hash,
+                                config["revision"], required, record_negative=True)
+        print(f"REJECTED {config['provider']} {identity[:12]}: {len(misses)} quality misses, style unmeasured")
+
+
+def check_historical_tuning(cases, sources, facts, fixture_hash, required):
+    corpus = [c for c in cases if c["suite"] == "corpus"]
+    for path in sorted((QUALIFICATION / "tuning").glob("*/*.json")):
+        bundle = load(path)
+        require_fields(bundle, {"subset_sha256", "scope", "receipt"}, "historical tuning record")
+        receipt = bundle["receipt"]
+        ids = [row["id"] for row in receipt["rows"]]
+        subset = [c for c in corpus if c["id"] in ids]
+        subset_hash = sha(json.dumps(ids, separators=(",", ":")).encode())
+        require(bundle["scope"] == "six original-corpus tuning cases" and len(subset) == 6 and
+                [c["id"] for c in subset] == ids and path.stem == bundle["subset_sha256"] == subset_hash
+                == "1b366b2821e591542701a1eb4676f5889809453e2133241235d787fdf2439ea0",
+                "unexpected historical tuning cohort")
+        misses = verify_receipt(receipt, subset, sources, facts, path.parent.name, fixture_hash,
+                                "gpt-6.1-terra", required, record_negative=None)
+        failing = {m.split(":", 1)[0] for m in misses}
+        print(f"Historical pilot {path.parent.name[:12]}: {len(subset)-len(failing)}/6 recorded checks passed, style unmeasured")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--receipt", type=Path, help="check this sanitized receipt with --config")
+    parser.add_argument("--config", type=Path, help="frozen candidate JSON accompanying --receipt")
+    parser.add_argument("--require", action="append", choices=PROVIDERS, default=[],
+                        help="fail when this provider has no recorded receipt")
+    parser.add_argument("--record-outcome", action="store_true", help="verify an explicitly rejected quality record")
+    args = parser.parse_args()
+    if args.record_outcome and not args.receipt:
+        parser.error("--record-outcome needs a receipt and config")
+    if bool(args.receipt) != bool(args.config) or (args.receipt and args.require):
+        parser.error("use --receipt and --config together, or use default discovery with --require")
+    cases, sources, facts, fixture_hash = load_fixtures(FIXTURES)
+    required = read_required_facts(facts)
+    check_historical_tuning(cases, sources, facts, fixture_hash, required)
+    expected_counts = {suite: sum(case["suite"] == suite for case in cases) for suite in ("corpus", "held-out")}
+
+    if args.receipt:
+        receipt = load(args.receipt)
+        if receipt.get("schema_version") == 2:
+            review = runpy.run_path(str(ROOT / "Scripts/explain-qualification-review"))
+            arm = receipt["identity"]["arm"]
+            name = review["RUNNER"]["recovery_candidate_name"](arm)
+            require(args.config.read_bytes() == (QUALIFICATION / "candidates" / (name + ".json")).read_bytes(),
+                    "unexpected prospective candidate")
+            outcome, misses, _ = review["RECOVERY"]["verify_portable"](ROOT, arm, receipt)
+            require((outcome != "pass") == args.record_outcome, "receipt and requested disposition differ")
+            print(f"Verified OpenAI recovery {arm} {receipt['identity']['configuration_sha256']}: {outcome}")
+            for miss in misses:
+                print(miss)
+            return
+        config_hash, config = check_config(args.config, fixture_hash, allow_archived=args.record_outcome)
+        misses = verify_receipt(receipt, cases, sources, facts, config_hash, fixture_hash,
+                                config["revision"], required, record_negative=args.record_outcome)
+        if args.record_outcome:
+            print("FAIL quality: " + "; ".join(misses))
+        print(f"Verified receipt {args.receipt.name} ({expected_counts['corpus']} corpus, {expected_counts['held-out']} held-out)")
+        return
+
+    outcomes = {}
+    if (QUALIFICATION / "recovery").exists():
+        review = runpy.run_path(str(ROOT / "Scripts/explain-qualification-review"))
+        outcomes = review["portable_outcomes"](ROOT)
+    recovered = any(outcomes.get(arm) == "pass" for arm in ("selected-full", "example-full"))
+    active = {}
+    for provider in PROVIDERS:
+        config_path = QUALIFICATION / "candidates" / f"{provider}.json"
+        configuration_hash, config = check_config(config_path, fixture_hash)
+        active[configuration_hash] = config_path
+        path = QUALIFICATION / "receipts" / f"{configuration_hash}.json"
+        rejected = QUALIFICATION / "rejected" / path.name
+        if path.exists():
+            require(not rejected.exists(), "candidate has both positive and negative receipts")
+            verify_receipt(load(path), cases, sources, facts, configuration_hash, fixture_hash, config["revision"], required)
+            print(f"Historical {provider} recorded quality ({expected_counts['corpus']} corpus, {expected_counts['held-out']} held-out), style unmeasured")
+            if provider == "openai" and provider in args.require:
+                require(recovered, "a positive full recovery receipt is required")
+        else:
+            require(provider not in args.require or (provider == "openai" and recovered), f"{provider}: missing required receipt")
+            if not rejected.exists() and not (provider == "openai" and recovered):
+                print(f"PENDING {provider} quality: no receipt")
+    require(all(p.stem in active for p in (QUALIFICATION / "receipts").glob("*.json")),
+            "stale or unknown receipt configuration")
+    check_rejections(active, cases, sources, facts, fixture_hash, required)
+    print(f"PASS frozen fixtures {fixture_hash}")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, KeyError, TypeError, ValueError) as error:
+        print(f"FAIL {error}", file=sys.stderr)
+        sys.exit(1)
