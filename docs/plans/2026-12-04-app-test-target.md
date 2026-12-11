@@ -1,6 +1,6 @@
 # Application test target (A5)
 
-Date: 2026-12-04. Status: accepted for local implementation on 2026-12-11. Issue: [#11](https://github.com/juan294/captalo/issues/11). Phases: [phase 1](2026-12-04-app-test-target-phases/phase-1.md), [phase 2](2026-12-04-app-test-target-phases/phase-2.md).
+Date: 2026-12-04. Status: both phases complete on 2026-12-11. Implementation and acceptance evidence is recorded in `2026-12-04-app-test-target-notes.md`. Issue: [#11](https://github.com/juan294/captalo/issues/11). Phases: [phase 1](2026-12-04-app-test-target-phases/phase-1.md), [phase 2](2026-12-04-app-test-target-phases/phase-2.md).
 
 ## Objective
 
@@ -109,7 +109,7 @@ Searches run on 2026-12-04 at `0f73655`:
 - `Scripts/release-evidence` reads `verification_checks` from `.rpi/policy.json` and requires each in the receipt. The new check becomes required automatically; no change.
 - `.github/workflows/ci.yml` lists its steps explicitly. Excluded: not changed (decision 9).
 
-## Handoff
+## Original planning handoff (2026-12-04)
 
 - Objective and scope: above. Authorized so far: planning only. Implementation needs owner acceptance of this plan; it is local work on a worktree, integrated into `develop` by the integration owner. No push, tag or release is part of it.
 - Base: `develop` at `0f7365569bffcf1ff9c288e744eb4840418c2530`, clean, in sync with `origin/develop`. No worktree exists yet.

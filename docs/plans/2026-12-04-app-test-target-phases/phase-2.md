@@ -82,4 +82,4 @@ Manual (owner, once, on this Mac):
 
 ## Handoff
 
-The test implementation is `8530be9`. The 17 hosted tests passed with 11.4% app line coverage. The installed-app check and preference cleanup results are recorded in `2026-12-04-app-test-target-notes.md`. The full local gate uses the versioned verification selection in `.rpi/policy.json`.
+The test implementation is `8530be9`. The 17 hosted tests passed with 11.4% app line coverage. The installed-app check and preference cleanup results are recorded in `2026-12-04-app-test-target-notes.md`. The complete local gate passed 19 of 19 on clean commit `34464b2`.
