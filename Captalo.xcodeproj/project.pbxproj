@@ -13,14 +13,30 @@
 		F10000000000000000000031 /* CaptaloOCR in Frameworks */ = {isa = PBXBuildFile; productRef = F10000000000000000000032 /* CaptaloOCR */; };
 /* End PBXBuildFile section */
 
+/* Begin PBXContainerItemProxy section */
+		F10000000000000000000046 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 0BBB61B130081CE200D9E3A3 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 0BBB61B830081CE200D9E3A3;
+			remoteInfo = Captalo;
+		};
+/* End PBXContainerItemProxy section */
+
 /* Begin PBXFileReference section */
 		0BBB61B930081CE300D9E3A3 /* Captalo.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Captalo.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		F10000000000000000000041 /* CaptaloTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = CaptaloTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		0BBB61BB30081CE300D9E3A3 /* Captalo */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = Captalo;
+			sourceTree = "<group>";
+		};
+		F10000000000000000000042 /* CaptaloTests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = CaptaloTests;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -44,6 +60,7 @@
 			isa = PBXGroup;
 			children = (
 				0BBB61BB30081CE300D9E3A3 /* Captalo */,
+				F10000000000000000000042 /* CaptaloTests */,
 				0BBB61BA30081CE300D9E3A3 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -52,6 +69,7 @@
 			isa = PBXGroup;
 			children = (
 				0BBB61B930081CE300D9E3A3 /* Captalo.app */,
+				F10000000000000000000041 /* CaptaloTests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -88,6 +106,24 @@
 			productReference = 0BBB61B930081CE300D9E3A3 /* Captalo.app */;
 			productType = "com.apple.product-type.application";
 		};
+		F10000000000000000000043 /* CaptaloTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = F10000000000000000000047 /* Build configuration list for PBXNativeTarget "CaptaloTests" */;
+			buildPhases = (
+				F10000000000000000000044 /* Sources */,
+			);
+			buildRules = ();
+			dependencies = (
+				F10000000000000000000045 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				F10000000000000000000042 /* CaptaloTests */,
+			);
+			name = CaptaloTests;
+			productName = CaptaloTests;
+			productReference = F10000000000000000000041 /* CaptaloTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -98,6 +134,9 @@
 				LastSwiftUpdateCheck = 2660;
 				LastUpgradeCheck = 2660;
 				TargetAttributes = {
+					F10000000000000000000043 = {
+						TestTargetID = 0BBB61B830081CE200D9E3A3;
+					};
 					0BBB61B830081CE200D9E3A3 = {
 						CreatedOnToolsVersion = 26.6;
 					};
@@ -123,6 +162,7 @@
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
+				F10000000000000000000043 /* CaptaloTests */,
 				0BBB61B830081CE200D9E3A3 /* Captalo */,
 			);
 		};
@@ -215,7 +255,21 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		F10000000000000000000044 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		F10000000000000000000045 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 0BBB61B830081CE200D9E3A3 /* Captalo */;
+			targetProxy = F10000000000000000000046 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		0BBB61C230081CE600D9E3A3 /* Debug */ = {
@@ -432,6 +486,34 @@
 			};
 			name = Release;
 		};
+		F10000000000000000000048 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.thecreativetoken.captalo.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_VERSION = 6.0;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Captalo.app/Contents/MacOS/Captalo";
+			};
+			name = Debug;
+		};
+		F10000000000000000000049 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.thecreativetoken.captalo.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_VERSION = 6.0;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Captalo.app/Contents/MacOS/Captalo";
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -452,6 +534,15 @@
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
+		};
+		F10000000000000000000047 /* Build configuration list for PBXNativeTarget "CaptaloTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				F10000000000000000000048 /* Debug */,
+				F10000000000000000000049 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
 		};
 /* End XCConfigurationList section */
 

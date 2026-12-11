@@ -15,6 +15,7 @@ import time
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from unittest.mock import patch
 
 SCRIPTS = Path(__file__).resolve().parents[1]
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
@@ -123,6 +124,23 @@ class ReplaceTests(unittest.TestCase):
         rollback = self.previous / "Captalo.app" / "Contents" / "Resources"
         self.assertTrue((rollback / "old.txt").exists())
         self.assertFalse((rollback / "oldest.txt").exists())
+
+    def test_install_refuses_test_bundle_before_staging(self):
+        make_app(self.installed, extra="old.txt")
+        built = make_app(self.root / "build" / "Captalo.app", extra="new.txt")
+        test_bundle = built / "Contents/PlugIns/Example.xctest"
+        test_bundle.mkdir(parents=True)
+        state = self.root / "state"
+        staging = state / "install-staging"
+        with patch.object(install, "INSTALLED", self.installed), patch.object(install, "state_root", return_value=state):
+            with redirect_stderr(io.StringIO()) as errors:
+                status = install.main(["--config", "Debug", "--app", str(built), "--no-open"])
+        self.assertEqual(status, 1)
+        self.assertIn(str(test_bundle), errors.getvalue())
+        self.assertIn(f"remove {built} and build again", errors.getvalue())
+        self.assertFalse(staging.exists())
+        self.assertTrue((self.installed / "Contents/Resources/old.txt").is_file())
+        self.assertFalse((self.installed / "Contents/Resources/new.txt").exists())
 
     def test_staged_verification_failure_leaves_install_untouched(self):
         make_app(self.installed, extra="old.txt")

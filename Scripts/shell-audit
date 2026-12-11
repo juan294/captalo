@@ -40,15 +40,31 @@ for pattern in 'write\(to:' 'pngData' 'CGImageDestination'; do
   forbid "$pattern" "$ROOT/Captalo/Services/OCR"
   forbid "$pattern" "$ROOT/Packages/CaptaloOCR/Sources/CaptaloOCR"
 done
-rm -f "$OUT"
 checked=0
 for config in Debug Release; do
-  plist="$ROOT/.local/build/DerivedData/Build/Products/$config/Captalo.app/Contents/Info.plist"
+  app="$ROOT/.local/build/DerivedData/Build/Products/$config/Captalo.app"
+  plist="$app/Contents/Info.plist"
   [ -f "$plist" ] || continue
   checked=$((checked + 1))
   value=$(/usr/libexec/PlistBuddy -c "Print :LSUIElement" "$plist" 2>/dev/null || echo missing)
   [ "$value" = "true" ] || { echo "shell-audit: $config LSUIElement is $value" >&2; status=1; }
+  for bundle in "$app"/Contents/PlugIns/*.xctest; do
+    [ -e "$bundle" ] || [ -L "$bundle" ] || continue
+    echo "shell-audit: found test bundle $bundle; remove $app and build again" >&2
+    status=1
+  done
+  if [ "$config" = Release ]; then
+    binary="$app/Contents/MacOS/Captalo"
+    if ! strings -a "$binary" > "$OUT"; then
+      echo "shell-audit: could not read strings from $binary" >&2
+      status=1
+    elif grep -Fq XCTestConfigurationFilePath "$OUT"; then
+      echo "shell-audit: found XCTestConfigurationFilePath in $binary" >&2
+      status=1
+    fi
+  fi
 done
+rm -f "$OUT"
 [ $checked -gt 0 ] || { echo "shell-audit: no built app to check; run make build-unsigned" >&2; status=1; }
 [ $status -eq 0 ] && echo "shell-audit: passed"
 exit $status

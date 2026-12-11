@@ -7,6 +7,8 @@ SHELL := /bin/bash
 
 CONFIG ?= Debug
 DERIVED := .local/build/DerivedData
+TEST_DERIVED := .local/build/DerivedData-tests
+TEST_RESULTS := .local/build/test-results
 LOGS := .local/build/logs
 STAMP := $(shell date -u +%Y%m%dT%H%M%SZ)
 XCODEBUILD ?= xcodebuild
@@ -18,21 +20,21 @@ TEAM_ARG = $(if $(TEAM),DEVELOPMENT_TEAM=$(TEAM),)
 COMMIT := $(shell git rev-parse HEAD 2>/dev/null || echo unknown)
 DIRTY := $(shell [ -n "$$(git status --porcelain 2>/dev/null)" ] && echo true || echo false)
 
-# $(call xcb,<log name>,<xcodebuild arguments>)
+# $(call xcb,<log name>,<DerivedData>,<xcodebuild arguments>)
 # Apple's /usr/bin/make (GNU Make 3.81) ignores .SHELLFLAGS, so the recipe sets pipefail itself.
-xcb = set -o pipefail; $(XCODEBUILD) -project Captalo.xcodeproj -scheme Captalo -derivedDataPath $(DERIVED) \
-	CAPTALO_COMMIT=$(COMMIT) CAPTALO_DIRTY=$(DIRTY) $(2) 2>&1 | tee $(LOGS)/$(1)-$(STAMP).log | xcbeautify --quiet
+xcb = set -o pipefail; $(XCODEBUILD) -project Captalo.xcodeproj -scheme Captalo -derivedDataPath $(2) \
+	CAPTALO_COMMIT=$(COMMIT) CAPTALO_DIRTY=$(DIRTY) $(3) 2>&1 | tee $(LOGS)/$(1)-$(STAMP).log | xcbeautify --quiet
 
 PROJECT_TEAM = $(shell sed -n 's/.*DEVELOPMENT_TEAM = "*\([A-Z0-9]*\)"*;.*/\1/p' Captalo.xcodeproj/project.pbxproj | head -1)
 
 .PHONY: help xcbeautify-check signing-check build build-unsigned build-unsigned-debug build-unsigned-release \
-	test test-core-debug test-core-release script-test log-audit verify install run signing-setup \
+	test test-app test-core-debug test-core-release script-test log-audit verify install run signing-setup \
 	clipboard-sentinel capture-pdf vendor fetch-models update-model-manifest bundle-check offline-test \
 	completeness-test test-speech-debug test-speech-release prepare shell-audit defaults-backup defaults-restore ocr-probe \
 	panel-render
 
 help:
-	@echo "make build [CONFIG=Debug|Release] | build-unsigned | test | log-audit | script-test | verify"
+	@echo "make build [CONFIG=Debug|Release] | build-unsigned | test | test-app | log-audit | script-test | verify"
 	@echo "make fetch-models | bundle-check | offline-test | completeness-test | ocr-probe | panel-render | update-model-manifest [VOICES=a,b]"
 	@echo "make signing-setup [TEAM=<team id>]   one-time Apple Development certificate setup"
 	@echo "make install [CONFIG=Debug|Release]    integration owner only: fixed install at /Applications/Captalo.app"
@@ -67,14 +69,22 @@ update-model-manifest: vendor
 	Scripts/update-model-manifest $(VOICES)
 
 build: xcbeautify-check prepare | $(LOGS)
-	$(call xcb,build-$(CONFIG),-configuration $(CONFIG) build $(TEAM_ARG))
+	$(call xcb,build-$(CONFIG),$(DERIVED),-configuration $(CONFIG) build $(TEAM_ARG))
 
 build-unsigned: build-unsigned-debug build-unsigned-release
 
 build-unsigned-debug build-unsigned-release: build-unsigned-%: xcbeautify-check prepare | $(LOGS)
-	$(call xcb,build-unsigned-$*,-configuration $(if $(filter debug,$*),Debug,Release) CODE_SIGNING_ALLOWED=NO build)
+	$(call xcb,build-unsigned-$*,$(DERIVED),-configuration $(if $(filter debug,$*),Debug,Release) CODE_SIGNING_ALLOWED=NO build)
 
 test: test-core-debug test-core-release
+
+test-app: xcbeautify-check prepare | $(LOGS)
+	@mkdir -p $(TEST_RESULTS)
+	@rm -rf $(TEST_RESULTS)/app-debug.xcresult
+	@rm -f $(TEST_RESULTS)/app-debug-summary.json
+	$(call xcb,test-app,$(TEST_DERIVED),-configuration Debug -destination 'platform=macOS' -only-testing:CaptaloTests -enableCodeCoverage YES -resultBundlePath $(TEST_RESULTS)/app-debug.xcresult -test-timeouts-enabled YES -default-test-execution-time-allowance 60 CODE_SIGNING_ALLOWED=NO test)
+	xcrun xcresulttool metadata addExternalLocation --path $(TEST_RESULTS)/app-debug.xcresult --identifier captalo-source-commit --link 'swh:1:rev:$(COMMIT)'
+	Scripts/app-test-report $(TEST_RESULTS)/app-debug.xcresult --summary $(TEST_RESULTS)/app-debug-summary.json
 
 test-core-debug:
 	swift test --package-path $(CORE)
@@ -140,7 +150,7 @@ signing-setup: xcbeautify-check | $(LOGS)
 		echo "choose your Personal Team (this writes DEVELOPMENT_TEAM into the project), then run make signing-setup."; \
 		echo "Or pass it directly: make signing-setup TEAM=<10-character team ID>."; \
 		exit 2; fi
-	$(call xcb,signing-setup,-configuration Debug -allowProvisioningUpdates build $(TEAM_ARG))
+	$(call xcb,signing-setup,$(DERIVED),-configuration Debug -allowProvisioningUpdates build $(TEAM_ARG))
 	Scripts/signing-identity --name
 
 # Identity check, then the same signed build as `make build`, then stage, verify and replace.

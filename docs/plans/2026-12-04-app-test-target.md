@@ -1,6 +1,6 @@
 # Application test target (A5)
 
-Date: 2026-12-04. Status: proposed, waiting for owner acceptance. Issue: [#11](https://github.com/juan294/captalo/issues/11). Phases: [phase 1](2026-12-04-app-test-target-phases/phase-1.md), [phase 2](2026-12-04-app-test-target-phases/phase-2.md).
+Date: 2026-12-04. Status: accepted for local implementation on 2026-12-11. Issue: [#11](https://github.com/juan294/captalo/issues/11). Phases: [phase 1](2026-12-04-app-test-target-phases/phase-1.md), [phase 2](2026-12-04-app-test-target-phases/phase-2.md).
 
 ## Objective
 

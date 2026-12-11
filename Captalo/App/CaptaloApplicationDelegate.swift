@@ -6,10 +6,24 @@ import KeyboardShortcuts
 final class CaptaloApplicationDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: StatusItemController?
 
+    #if DEBUG
+    enum LaunchMode { case testHost, debugCommand, normal }
+    private static let isTestHost = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+    private(set) static var launchMode: LaunchMode?
+    #endif
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         #if DEBUG
+        if Self.isTestHost {
+            Self.launchMode = .testHost
+            return
+        }
         // A panel debug command renders or probes, then exits: no icon, no voice.
-        if PanelDebugCommands.runIfRequested() { return }
+        if PanelDebugCommands.runIfRequested() {
+            Self.launchMode = .debugCommand
+            return
+        }
+        Self.launchMode = .normal
         #endif
         let state = CaptaloAppState.shared
         statusItem = StatusItemController(state: state)
@@ -32,12 +46,18 @@ final class CaptaloApplicationDelegate: NSObject, NSApplicationDelegate {
 
     /// Opening Cáptalo again (Spotlight, Finder) shows the settings panel.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        #if DEBUG
+        if Self.isTestHost { return false }
+        #endif
         statusItem?.present()
         return true
     }
 
     /// Quit lets an open clipboard transaction finish its cleanup first (plan phase 2).
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        #if DEBUG
+        if Self.isTestHost { return .terminateNow }
+        #endif
         let requests = CaptaloAppState.shared.requests
         Task {
             await requests.shutdown()
@@ -47,6 +67,9 @@ final class CaptaloApplicationDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
+        #if DEBUG
+        if Self.isTestHost { return }
+        #endif
         CaptaloAppState.shared.refreshSetup()
     }
 }

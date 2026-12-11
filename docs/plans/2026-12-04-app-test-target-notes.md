@@ -1,0 +1,18 @@
+# Application test target implementation
+
+Juan authorized both phases, local integration into `develop` and removal of the task worktree on December 11. The checkout at `/Users/juan/code/captalo-app-test-target` uses branch `task/app-test-target`. The starting app revision was `0f73655`. The accepted plan and its phase specifications were untracked in the main checkout and were preserved in `1435941` before implementation. The optional `.rpi/project/rpi-implement.md` overlay was absent. No declared override applied.
+
+## Deviations
+
+- Phase 1 installation preflight found that the installed RPI manifest referenced an earlier source revision. The installer proposed one manifest update. Inspection found that every changed value was a source revision, with identical component hashes. The local installer applied that reconciliation and its installation check reported healthy.
+- Phase 1 used a compilation failure for the first isolation test. The test identified the missing launch-mode observation at `CaptaloTests/HostIsolationTests.swift:8`. This kept the unguarded host from starting beside the installed app.
+
+- Native verification found that Xcode 27.0 crashes when its metadata reader receives a relative result path. The same bundle succeeds with an absolute path. The reader resolves its input before invoking Xcode.
+
+## Phase 1 implementation
+
+The app test target, host guards, coverage report, installation safeguards and local verification selection are implemented. The independent review found two issues. Re-reading an older result could label it with the current checkout's revision. The make target now records its frozen commit in the result bundle, and the reader and fixtures enforce it. The release procedure also preserves the existing beta evidence exception. The reviewer approved both repairs. Reuse, quality and efficiency review retained one Xcode recipe and the existing pre-staging and binary-audit paths. It found no additional code changes.
+
+## Local resources
+
+This task owns its worktree build products, copied model and vendor inputs, temporary preferences domains, and package builds. The installed app was already running. Phase evidence goes to the integration checkout under `.local/app-test-target/` before removal of the task worktree. The integration checkout retains its own reusable build products.

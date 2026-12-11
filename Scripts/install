@@ -196,6 +196,8 @@ def main(argv=None):
     log_path = log_dir / f"install-{args.config}-{stamp}.log"
 
     try:
+        for bundle in (args.app / "Contents/PlugIns").glob("*.xctest"):
+            raise InstallError(f"found test bundle {bundle}; remove {args.app} and build again")
         staged = stage(args.app, build_root / "install-staging")
         previous = read_json(record_path)
         check_install_target(INSTALLED)

@@ -88,6 +88,13 @@
       ]
     },
     {
+      "name": "app-test-debug",
+      "argv": [
+        "make",
+        "test-app"
+      ]
+    },
+    {
       "name": "panel-render",
       "argv": [
         "make",
