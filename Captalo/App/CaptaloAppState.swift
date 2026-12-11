@@ -6,7 +6,16 @@ import SwiftUI
 
 @MainActor
 final class CaptaloAppState: ObservableObject {
-    static let shared = CaptaloAppState(defaults: .standard)
+    #if DEBUG
+    private(set) static var didInitializeShared = false
+    #endif
+
+    static let shared: CaptaloAppState = {
+        #if DEBUG
+        didInitializeShared = true
+        #endif
+        return CaptaloAppState(defaults: .standard)
+    }()
 
     /// Voice and speed sync to `readingSettings` (read off the main actor) and
     /// persist in the defaults store on every change.

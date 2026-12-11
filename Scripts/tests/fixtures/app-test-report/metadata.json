@@ -1,5 +1,5 @@
 {
   "externalLocations": [
-    {"identifier": "captalo-source-commit", "link": "swh:1:rev:0123456789abcdef0123456789abcdef01234567"}
+    {"description": "dirty=false", "identifier": "captalo-source-commit", "link": "swh:1:rev:0123456789abcdef0123456789abcdef01234567"}
   ]
 }

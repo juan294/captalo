@@ -53,16 +53,22 @@ def app_coverage(bundle):
     return fraction
 
 
-def source_commit(bundle):
+def source_revision(bundle):
     metadata = tool_json("xcresulttool", "metadata", "get", "--path", bundle)
     locations = metadata.get("externalLocations") if isinstance(metadata, dict) else None
     if isinstance(locations, list):
-        links = [location.get("link") for location in locations
-                 if isinstance(location, dict) and location.get("identifier") == "captalo-source-commit"]
-        if len(links) == 1 and isinstance(links[0], str):
-            match = re.fullmatch(r"swh:1:rev:([a-f0-9]{40})", links[0])
+        sources = [location for location in locations
+                   if isinstance(location, dict) and location.get("identifier") == "captalo-source-commit"]
+        if len(sources) == 1 and isinstance(sources[0].get("link"), str):
+            source = sources[0]
+            match = re.fullmatch(r"swh:1:rev:([a-f0-9]{40})", source["link"])
             if match:
-                return match.group(1)
+                # Earlier bundles recorded only the commit. Their tree state is unknown.
+                if "description" not in source:
+                    return match.group(1), None
+                if source["description"] not in ("dirty=true", "dirty=false"):
+                    raise ValueError("invalid dirty flag in source metadata")
+                return match.group(1), source["description"] == "dirty=true"
     raise ValueError("expected one valid source commit in result bundle metadata")
 
 
@@ -79,8 +85,10 @@ def main():
             raise ValueError("missing result bundle")
         counts = passed_counts(args.xcresult)
         fraction = app_coverage(args.xcresult)
+        commit, dirty = source_revision(args.xcresult)
         report = {
-            "commit": source_commit(args.xcresult),
+            "commit": commit,
+            "dirty": dirty,
             "counts": counts,
             "coverage": {"target": "Captalo.app", "lineCoverage": fraction},
             "xcresult": str(args.xcresult),

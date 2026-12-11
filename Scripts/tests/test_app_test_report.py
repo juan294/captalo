@@ -61,8 +61,40 @@ class AppTestReportTests(unittest.TestCase):
         })
         self.assertEqual(summary["coverage"], {"target": "Captalo.app", "lineCoverage": 13 / 14})
         self.assertEqual(summary["xcresult"], str(self.bundle.resolve()))
+        self.assertIs(summary["dirty"], False)
         # The copied bundle came from a different revision than this checkout.
         self.assertEqual(summary["commit"], "0123456789abcdef0123456789abcdef01234567")
+
+    def test_dirty_and_legacy_results_keep_their_recorded_provenance(self):
+        metadata = self.bundle / "metadata.json"
+        original = json.loads(metadata.read_text())
+        source = original["externalLocations"][0]
+        for description, dirty in (("dirty=true", True), (None, None)):
+            with self.subTest(description=description):
+                if description is None:
+                    source.pop("description", None)
+                else:
+                    source["description"] = description
+                metadata.write_text(json.dumps(original))
+                result = self.report()
+                self.assertEqual(result.returncode, 0, result.stderr)
+                summary = json.loads(self.output.read_text())
+                self.assertEqual(summary["commit"], "0123456789abcdef0123456789abcdef01234567")
+                self.assertIs(summary["dirty"], dirty)
+
+        source["description"] = "dirty=invalid"
+        metadata.write_text(json.dumps(original))
+        self.assert_rejected("dirty")
+
+    def test_invalid_git_index_cannot_mark_a_run_clean(self):
+        index = self.temp / "invalid-index"
+        index.write_text("invalid")
+        result = subprocess.run(
+            ["make", "-n", "test-app"], cwd=ROOT, capture_output=True, text=True,
+            env={**os.environ, "GIT_INDEX_FILE": str(index)},
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("--description 'dirty=null'", result.stdout)
 
     def test_missing_or_ambiguous_source_commit(self):
         metadata = self.bundle / "metadata.json"

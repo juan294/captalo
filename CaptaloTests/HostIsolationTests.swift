@@ -5,7 +5,8 @@ import Testing
 @Suite(.timeLimit(.minutes(1)))
 struct HostIsolationTests {
     @Test func startupDidNotRun() {
-        #expect(CaptaloApplicationDelegate.launchMode == .testHost, "startup ran in the test host")
+        #expect(CaptaloApplicationDelegate.launchMode == .testHost)
+        #expect(!CaptaloAppState.didInitializeShared, "startup initialized shared app state in the test host")
     }
 
     @Test func hostIsTheTestBuild() {

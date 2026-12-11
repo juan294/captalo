@@ -18,7 +18,9 @@ RELEASE_MODELS := $(DERIVED)/Build/Products/Release/Captalo.app/Contents/Resourc
 TEAM_ARG = $(if $(TEAM),DEVELOPMENT_TEAM=$(TEAM),)
 # build-info.json inputs, passed as build settings so the Run Script phase stays sandboxed.
 COMMIT := $(shell git rev-parse HEAD 2>/dev/null || echo unknown)
-DIRTY := $(shell [ -n "$$(git status --porcelain 2>/dev/null)" ] && echo true || echo false)
+git_status := git status --porcelain --untracked-files=normal
+DIRTY := $(shell changes=$$($(git_status)) || { echo null; exit; }; \
+	if [ -n "$$changes" ]; then echo true; else echo false; fi)
 
 # $(call xcb,<log name>,<DerivedData>,<xcodebuild arguments>[,test coverage flag])
 # Apple's /usr/bin/make (GNU Make 3.81) ignores .SHELLFLAGS, so the recipe sets pipefail itself.
@@ -83,7 +85,12 @@ test-app: xcbeautify-check prepare | $(LOGS)
 	@rm -rf $(TEST_RESULTS)/app-debug.xcresult
 	@rm -f $(TEST_RESULTS)/app-debug-summary.json
 	$(call xcb,test-app,$(TEST_DERIVED),-configuration Debug -destination 'platform=macOS' -only-testing:CaptaloTests -resultBundlePath $(TEST_RESULTS)/app-debug.xcresult -test-timeouts-enabled YES -default-test-execution-time-allowance 60 CODE_SIGNING_ALLOWED=NO test,-enableCodeCoverage YES)
-	xcrun xcresulttool metadata addExternalLocation --path $(TEST_RESULTS)/app-debug.xcresult --identifier captalo-source-commit --link 'swh:1:rev:$(COMMIT)'
+	@if [ "$(DIRTY)" = false ]; then \
+		head=$$(git rev-parse --verify HEAD) && changes=$$($(git_status)) && \
+			[ "$$head" = "$(COMMIT)" ] && [ -z "$$changes" ] || \
+			{ echo "test-app: could not confirm the same clean revision after the test run" >&2; exit 1; }; \
+	fi
+	xcrun xcresulttool metadata addExternalLocation --path $(TEST_RESULTS)/app-debug.xcresult --identifier captalo-source-commit --link 'swh:1:rev:$(COMMIT)' --description 'dirty=$(DIRTY)'
 	Scripts/app-test-report $(TEST_RESULTS)/app-debug.xcresult --summary $(TEST_RESULTS)/app-debug-summary.json
 
 test-core-debug:
