@@ -2,7 +2,7 @@
   "schema_version": 1,
   "project": "captalo",
   "release_ready": false,
-  "stage": "workspace-bootstrap",
+  "stage": "beta",
   "integration_branch": "develop",
   "production_branch": "main",
   "release_procedure": "docs/release/release-playbook.md",
@@ -30,8 +30,7 @@
     "region-capture-and-ocr-evidence"
   ],
   "current_gaps": [
-    "no-application-test-target",
-    "no-runtime-acceptance-evidence",
+    "no-candidate-bound-runtime-evidence",
     "no-captalo-signing-or-distribution-pipeline"
   ],
   "invariants": [

@@ -146,6 +146,8 @@ Plan: `2026-11-15-captalo-core-reader.md` (revision 4, accepted 2026-11-15). Imp
 - Chose: all selection logic lives in `RegionSelectionTracker` (CaptaloCore), which the test drives with `.screensChanged`; the controller only forwards events and tears down in one `tearDown`. The observer wiring, panel order-out, cursor pop and tap invalidation are owner checks (manual criteria 3 to 5).
 - Why: adding an app test target is new test infrastructure outside this plan's scope; the logic that decides the outcome is tested.
 
+December 11 update: `CaptaloTests/RegionOverlayControllerTests.swift` exercises the observer, panel teardown and tap removal. Mouse selection, the real event tap and cursor restoration remain live checks.
+
 ### D23. RPI installation update to v2.2.1 (validation repair)
 
 - Plan said: verification step 2 is `rpi-distribution.py check`.
@@ -201,6 +203,8 @@ Plan: `2026-11-15-captalo-core-reader.md` (revision 4, accepted 2026-11-15). Imp
 - Found: on the signed install the settings window collapsed to its title bar. A grouped `Form` is a scroll view with no minimum height, so the hosting controller sized the window to zero content height. All 15 `make verify` checks passed on that build, because no check renders the SwiftUI settings view (the app target has no test target, as in D22).
 - Chose: `81696ae` gives the form a minimum height equal to the window's content height (600 pt). After reinstall the window list reported 480 × 632 pt (600 pt of content plus the title bar). No automated rendering check was added.
 - Why: a rendering or snapshot test needs an app test target, which is new test infrastructure outside this plan. The settings layout (every section visible, permission rows readable) stays an owner check on each signed install.
+
+December 11 update: `make panel-render` renders the current menu-bar panel from fixtures. App tests check its build label. Panel rendering remains in the dedicated fixture check.
 
 ### D31. Rex selection through a synthetic Copy (owner decision 10, 2026-11-19)
 

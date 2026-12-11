@@ -80,6 +80,6 @@ Manual (owner, once, on this Mac):
 
 - With the installed `/Applications/Captalo.app` running and its shortcuts set, run `make test-app`. Afterwards the installed app still has its menu-bar icon, the read shortcut still reads a selection, and the app's own preferences are unchanged (`defaults read com.thecreativetoken.captalo` before and after match).
 
-## Handoff (fill at the phase gate)
+## Handoff
 
-Base and final commit, worktree, receipt, test counts and coverage; findings and dispositions; deviations; the owner's manual result. Next: the remaining production gates in the acceptance inventory (Wave B, candidate-bound checks, listening checks, #8).
+The test implementation is `8530be9`. The 17 hosted tests passed with 11.4% app line coverage. The installed-app check and preference cleanup results are recorded in `2026-12-04-app-test-target-notes.md`. The full local gate uses the versioned verification selection in `.rpi/policy.json`.

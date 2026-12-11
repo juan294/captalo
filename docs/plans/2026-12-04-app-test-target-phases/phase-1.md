@@ -103,6 +103,6 @@ Manual: none in this phase. The running-instance check is after phase 2.
 
 All from the plan's table; this phase adds every one of them. Each has its proof in steps 1 to 3 above.
 
-## Handoff (fill at the phase gate)
+## Handoff
 
-Base commit, worktree path, final commit, `make verify` receipt (`.rpi/local/verification.json`) and test counts; findings with dispositions; deviations; retained resources (`.local/build/DerivedData-tests` is a disposable build output and may stay).
+Completed on `16e4feb` from plan base `1435941` in the task worktree. All 19 checks passed, including two app tests and 243 script tests. The full identities, review dispositions and retained evidence are recorded in `2026-12-04-app-test-target-notes.md`.
