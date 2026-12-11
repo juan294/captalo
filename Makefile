@@ -20,9 +20,9 @@ TEAM_ARG = $(if $(TEAM),DEVELOPMENT_TEAM=$(TEAM),)
 COMMIT := $(shell git rev-parse HEAD 2>/dev/null || echo unknown)
 DIRTY := $(shell [ -n "$$(git status --porcelain 2>/dev/null)" ] && echo true || echo false)
 
-# $(call xcb,<log name>,<DerivedData>,<xcodebuild arguments>[,YES for coverage])
+# $(call xcb,<log name>,<DerivedData>,<xcodebuild arguments>[,test coverage flag])
 # Apple's /usr/bin/make (GNU Make 3.81) ignores .SHELLFLAGS, so the recipe sets pipefail itself.
-xcb = set -o pipefail; $(XCODEBUILD) -project Captalo.xcodeproj -scheme Captalo -derivedDataPath $(2) -enableCodeCoverage $(or $(4),NO) \
+xcb = set -o pipefail; $(XCODEBUILD) -project Captalo.xcodeproj -scheme Captalo -derivedDataPath $(2) $(or $(4),ENABLE_CODE_COVERAGE=NO) \
 	CAPTALO_COMMIT=$(COMMIT) CAPTALO_DIRTY=$(DIRTY) $(3) 2>&1 | tee $(LOGS)/$(1)-$(STAMP).log | xcbeautify --quiet
 
 PROJECT_TEAM = $(shell sed -n 's/.*DEVELOPMENT_TEAM = "*\([A-Z0-9]*\)"*;.*/\1/p' Captalo.xcodeproj/project.pbxproj | head -1)
@@ -82,7 +82,7 @@ test-app: xcbeautify-check prepare | $(LOGS)
 	@mkdir -p $(TEST_RESULTS)
 	@rm -rf $(TEST_RESULTS)/app-debug.xcresult
 	@rm -f $(TEST_RESULTS)/app-debug-summary.json
-	$(call xcb,test-app,$(TEST_DERIVED),-configuration Debug -destination 'platform=macOS' -only-testing:CaptaloTests -resultBundlePath $(TEST_RESULTS)/app-debug.xcresult -test-timeouts-enabled YES -default-test-execution-time-allowance 60 CODE_SIGNING_ALLOWED=NO test,YES)
+	$(call xcb,test-app,$(TEST_DERIVED),-configuration Debug -destination 'platform=macOS' -only-testing:CaptaloTests -resultBundlePath $(TEST_RESULTS)/app-debug.xcresult -test-timeouts-enabled YES -default-test-execution-time-allowance 60 CODE_SIGNING_ALLOWED=NO test,-enableCodeCoverage YES)
 	xcrun xcresulttool metadata addExternalLocation --path $(TEST_RESULTS)/app-debug.xcresult --identifier captalo-source-commit --link 'swh:1:rev:$(COMMIT)'
 	Scripts/app-test-report $(TEST_RESULTS)/app-debug.xcresult --summary $(TEST_RESULTS)/app-debug-summary.json
 

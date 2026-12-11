@@ -9,7 +9,7 @@ Juan authorized both phases, local integration into `develop` and removal of the
 
 - Native verification found that Xcode 27.0 crashes when its metadata reader receives a relative result path. The same bundle succeeds with an absolute path. The reader resolves its input before invoking Xcode.
 
-- The shared scheme also enabled coverage during ordinary Debug builds. The first full run produced a raw LLVM profile from the fixture renderer in the repository root. The Makefile now passes an explicit coverage choice to Xcode for every build. Only app tests enable coverage. The original profile and gate receipt are retained with phase 1 evidence.
+- The shared scheme also enabled coverage during ordinary Debug builds. The first full run produced a raw LLVM profile from the fixture renderer in the repository root. The Makefile now passes an explicit coverage choice to Xcode for every build. Xcode rejects its test-action coverage flag on a build action. Ordinary builds use the `ENABLE_CODE_COVERAGE=NO` build setting and app tests use the test-action flag. The original profile and gate receipt are retained with phase 1 evidence.
 
 ## Phase 1 implementation
 
