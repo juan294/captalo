@@ -6,7 +6,7 @@ import SwiftUI
 
 @MainActor
 final class CaptaloAppState: ObservableObject {
-    static let shared = CaptaloAppState()
+    static let shared = CaptaloAppState(defaults: .standard)
 
     /// Voice and speed sync to `readingSettings` (read off the main actor) and
     /// persist in the defaults store on every change.
@@ -90,7 +90,7 @@ final class CaptaloAppState: ObservableObject {
     /// Shows the settings panel.
     var onSetupRequired: (() -> Void)?
 
-    private init(defaults: UserDefaults = .standard) {
+    init(defaults: UserDefaults) {
         self.defaults = defaults
         screenRecordingRequest = ScreenRecordingRequest(defaults: defaults)
         accessibilityPermissionGranted = accessibility.isProcessTrusted()

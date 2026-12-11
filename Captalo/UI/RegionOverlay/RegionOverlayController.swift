@@ -20,7 +20,8 @@ final class RegionOverlayController {
         case escapeUnavailable
     }
 
-    private var panels: [RegionPanel] = []
+    private let makeTap: () -> any KeyEventTap
+    private(set) var panels: [RegionPanel] = []
     private var tracker: RegionSelectionTracker?
     private var continuation: CheckedContinuation<RegionSelection?, Never>?
     private var screenObserver: NSObjectProtocol?
@@ -28,11 +29,15 @@ final class RegionOverlayController {
     /// Set by a cancel that arrives before the overlay is shown.
     private var cancelled = false
 
+    init(makeTap: @escaping () -> any KeyEventTap = { SessionKeyTap() }) {
+        self.makeTap = makeTap
+    }
+
     /// Shows the overlay and returns the selected region or why there is none.
     func select() async -> Outcome {
         if cancelled { return .cancelled }
         // The tap comes first: panels without a working Esc are never shown.
-        let escape = EscapeContainment(tap: SessionKeyTap(), schedule: { delay, body in
+        let escape = EscapeContainment(tap: makeTap(), schedule: { delay, body in
             Task { @MainActor in
                 try? await Task.sleep(for: delay)
                 body()
