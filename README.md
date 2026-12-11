@@ -11,7 +11,7 @@ Use a shortcut to listen to a selection, or drag around text you cannot select, 
 
 ## Get started
 
-Download the notarized beta DMG from [GitHub Releases](https://github.com/juan294/captalo/releases). It requires macOS 26 or later on Apple silicon. Open the DMG, drag Cáptalo into Applications, then open the app and follow Setup in its menu-bar panel.
+Download the notarized DMG from [GitHub Releases](https://github.com/juan294/captalo/releases). It requires macOS 26 or later on Apple silicon. Open the DMG, drag Cáptalo into Applications, then open the app and follow Setup in its menu-bar panel.
 
 | Action | Default shortcut |
 | --- | --- |
