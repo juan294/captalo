@@ -38,15 +38,15 @@ class AppTestReportTests(unittest.TestCase):
 
     def report(self):
         return subprocess.run(
-            [ROOT / "Scripts/app-test-report", self.bundle, "--summary", self.output],
-            env=self.env, cwd=ROOT, capture_output=True, text=True,
+            [ROOT / "Scripts/app-test-report", self.bundle.name, "--summary", self.output],
+            env=self.env, cwd=self.temp, capture_output=True, text=True,
         )
 
     def assert_rejected(self, reason):
         self.output.write_text('{"result": "old pass"}')
         result = self.report()
         self.assertEqual(result.returncode, 1, result)
-        self.assertIn(str(self.bundle), result.stderr)
+        self.assertIn(str(self.bundle.resolve()), result.stderr)
         self.assertIn(reason, result.stderr)
         self.assertFalse(self.output.exists(), "a failed run left a passing summary")
 
@@ -60,7 +60,7 @@ class AppTestReportTests(unittest.TestCase):
             "skippedTests": 0, "expectedFailures": 0,
         })
         self.assertEqual(summary["coverage"], {"target": "Captalo.app", "lineCoverage": 13 / 14})
-        self.assertEqual(summary["xcresult"], str(self.bundle))
+        self.assertEqual(summary["xcresult"], str(self.bundle.resolve()))
         # The copied bundle came from a different revision than this checkout.
         self.assertEqual(summary["commit"], "0123456789abcdef0123456789abcdef01234567")
 
