@@ -439,3 +439,30 @@ final class Events: Sendable {
         #expect(fired.withLock { $0 } == ["after"])
     }
 }
+
+extension ReadingSessionTests {
+    @Test func preparationRestartsAfterStopAndFailure() async {
+        let content = ReadingContent.text("First sentence. Second sentence. \n")
+        let units: @Sendable () -> AnyIterator<SynthesisUnit> = { TextPreparer.units(for: content) }
+        #expect(TextPreparer.hasSpeakableText(content))
+        let gate = Gate()
+        let blocked = FakeSynthesizer(gate: gate)
+        let interrupted = session(units, blocked, FakeSink(autoplay: false))
+        await interrupted.start()
+        await eventually { blocked.calls.withLock { !$0.isEmpty } }
+        await interrupted.stop()
+        await gate.open()
+        #expect(await interrupted.outcome() == .stopped)
+        #expect(blocked.calls.withLock { $0 } == ["First sentence."])
+
+        let failed = session(units, FakeSynthesizer(failAt: 0), FakeSink(autoplay: true))
+        await failed.start()
+        #expect(await failed.outcome() == .voiceError)
+
+        let synth = FakeSynthesizer()
+        let fresh = session(units, synth, FakeSink(autoplay: true))
+        await fresh.start()
+        #expect(await fresh.outcome() == .finished)
+        #expect(synth.calls.withLock { $0 } == ["First sentence.", "Second sentence."])
+    }
+}

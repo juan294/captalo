@@ -82,6 +82,28 @@ import Testing
         #expect(log.events == ["start 1:keep"])
     }
 
+    @Test(arguments: [false, true])
+    func validReadAfterEmptyOrFailedInput(playing: Bool) async {
+        let cases: [(InputKind, CaptureOutcome)] = [
+            (.selection, .nothingSelected), (.selection, .failed(.noText)),
+            (.region, .nothingSelected), (.region, .failed(.ocrTimedOut)),
+        ]
+        for (kind, outcome) in cases {
+            let log = EventLog()
+            let coordinator = makeCoordinator(log: log)
+            if playing { await coordinator.play(text: "Previous") }
+            let token = await coordinator.beginInput(kind: kind, source: sourceA)
+            let stops = playing && kind == .selection && outcome == .nothingSelected
+            let result = await coordinator.resolve(token, outcome)
+            #expect(result == (stops ? .stopped : .unchanged))
+            #expect((await coordinator.currentSession != nil) == (playing && !stops))
+            let next = await coordinator.beginInput(kind: .selection, source: sourceA)
+            let valid = await coordinator.resolve(next, .text("Fresh", layer: .accessibility))
+            #expect(valid == .promoted(SessionToken(sessionGeneration: playing ? 2 : 1)))
+            #expect(log.events == (playing ? ["start 1:Previous", "stop 1:Previous", "start 2:Fresh"] : ["start 1:Fresh"]))
+        }
+    }
+
     @Test func delayedOldResultIsDropped() async {
         let log = EventLog()
         let coordinator = makeCoordinator(log: log)

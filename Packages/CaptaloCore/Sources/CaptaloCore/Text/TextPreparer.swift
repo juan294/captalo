@@ -143,12 +143,42 @@ public enum TextPreparer {
     /// The iterator behind `units(for:)`, with its preparation counters (tests).
     static func unitIterator(
         for content: ReadingContent
-    ) -> UnitChunker<LazyFilterSequence<LazyMapSequence<AnySequence<Block>, Paragraph>>>.Iterator {
-        let (blocks, source): (AnySequence<Block>, TextSource) = switch content {
-        case let .text(text): (AnySequence(blocks(fromSelection: text)), .selection)
-        case let .document(blocks): (AnySequence(blocks), .ocr)
+    ) -> UnitChunker<AnySequence<Paragraph>>.Iterator {
+        let paragraphs: AnySequence<Paragraph>
+        switch content {
+        case let .text(text):
+            if let plain = plainParagraph(text) {
+                paragraphs = AnySequence([Paragraph(text: plain)])
+            } else {
+                paragraphs = AnySequence(prepare(blocks(fromSelection: text), source: .selection))
+            }
+        case let .document(blocks):
+            paragraphs = AnySequence(prepare(blocks, source: .ocr))
         }
-        return UnitChunker(prepare(blocks, source: source)).makeIterator()
+        return UnitChunker(paragraphs).makeIterator()
+    }
+
+    /// Only skip cleanup when it cannot change this single ASCII paragraph.
+    /// A leading letter excludes list markers. Keep this set in sync with cleanProse.
+    static func plainParagraph(_ text: String) -> String? {
+        let bytes = text.utf8
+        guard let first = bytes.first, (65...90).contains(first) || (97...122).contains(first) else { return nil }
+        let newline = bytes.last == 10
+        var space = false
+        for byte in bytes.dropLast(newline ? 1 : 0) {
+            switch byte {
+            case 32:
+                guard !space else { return nil }
+                space = true
+            // Letters, digits and ! " ' ( ) , . ; ?
+            case 65...90, 97...122, 48...57, 33, 34, 39...41, 44, 46, 59, 63:
+                space = false
+            default:
+                return nil
+            }
+        }
+        guard space || newline else { return text }
+        return String(text.dropLast(space && newline ? 2 : 1))
     }
 
     /// False when cleanup leaves nothing to say: silence, like an empty selection.
