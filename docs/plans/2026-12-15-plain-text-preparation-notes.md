@@ -39,3 +39,11 @@ The integration owner retains ignored `.local/plain-text-20261215/` for review. 
 The mixed-markup, capture, Unicode, late rejection and list cases met the regression limits on both toolchains. Swift 6.4.2 Unicode first-unit medians increased from 88.30 to 90.56 ms. The two large gains apply only to eligible paragraphs. P1, P2 and P3 from the plan remain resolved.
 
 The final handoff commit changes documentation only. Require a fresh complete verification receipt for that revision before fast-forwarding develop. Preserve the final receipt under the tested commit's directory in `.local/plain-text-20261215/`. Confirm identical Git objects on both refs before deleting the task branch. No release or remote publication is authorized.
+
+## Approved tooling follow-up
+
+The documentation commit `87e03da53029d93e5d8f913eafb0ff8eda93a005` passed 18 of 19 checks. Only the installation check failed. The shared cc-rpi checkout advanced during verification from 3.0.0 to an untagged 3.0.1 at `e0d2fe86e491e128d0141a611a86f627f00dd754`. The owner approved a separate project-local tooling update and a fresh verification before merging. Keep the failed receipt and logs in the corresponding commit directory under `.local/plain-text-20261215/`. The update covers the two triage skill installations, comment changes in the policy and pre-push scripts, distribution metadata and managed baselines. It leaves hosted settings and the application unchanged.
+
+Peirce approved update plan `ea541df471744f25b737760358e2bc30`. Both installed helpers matched the reviewed source. All 34 triage tests passed against the installed helper and the installation check reported healthy with zero pending operations. The managed payloads remain unmodified. Reuse, quality and efficiency review found no project-specific change to make.
+
+Shared-source observation QA-L1 (S4) remains outside this local update. The helper at `.agents/skills/rpi-triage/scripts/rpi-triage-state.py:200-213` and its Claude copy treat a four-space-indented closing fence like a three-space one. A synthetic probe confirmed that a scanning gap inside the example can count as visible. The checkpoint still cannot advance on an incomplete scan. Review visible gap lines in rendered reports until this is addressed in cc-rpi. No shared source change or release exception was authorized.
