@@ -283,11 +283,15 @@ struct Pattern: @unchecked Sendable {
     static let prompt = Pattern(#"^[ \t]*[$%❯➜›»][ \t]+"#, lines: true)
     static let proseMarkers = [headingMark, quoteMark, bullet, numberedBullet, prompt]
     /// Splitting an OCR table can put a comparison or amount at the start of a cell.
-    /// Keep the sign in values such as ">30", ">= $30", "$ 30" and "- 5".
-    static let ocrCellMarkers = proseMarkers.map { marker in
-        let numericValue = #"^[ \t]*(?:>=?|[$+-])[ \t+−\p{Sc}-]*[.,]?\d"#
-        return Pattern("(?!\(numericValue))" + marker.regex.pattern, lines: true)
-    }
+    /// Keep signs on amounts such as ">= USD 30" or "- US$30", but strip the bullet on "- PAY 30".
+    static let ocrCellMarkers: [Pattern] = {
+        let codes = Locale.Currency.isoCurrencies.map { NSRegularExpression.escapedPattern(for: $0.identifier) }.joined(separator: "|")
+        let currency = #"(?:\#(codes)|[A-Z]{1,3}(?=\p{Sc}))"#
+        // Vision can wrap a cell between the operator, currency and amount.
+        let signsAndSpacing = #"[\s+−\p{Sc}-]*"#
+        let numericValue = #"^[ \t]*(?:>=?|[$+-])\#(signsAndSpacing)(?:\#(currency)\#(signsAndSpacing))?[.,]?\d"#
+        return proseMarkers.map { Pattern("(?!\(numericValue))" + $0.regex.pattern, lines: true) }
+    }()
     static let markdownLink = Pattern(#"!?\[([^\]]*)\]\([^)\s]*\)"#)
     /// Trailing sentence punctuation after a URL stays in the text.
     static let url = Pattern(#"\b(?:https?|ftp)://(?:www\.)?([^/\s:?#]+)\S*?(?=[.,;:!?)\]]*(?:\s|$))"#)

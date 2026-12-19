@@ -149,6 +149,15 @@ import Testing
         #expect(flat("- 5", source: .ocr) == "5")
         #expect(spoken("| List | - 5 |") == [["List, 5"]])
     }
+
+    @Test func ocrCellsDistinguishCurrencyCodesFromOrdinaryWords() {
+        let rows: [Block] = [.tableRow(["Price", "- EUR 12.50", "+ CA$20", "> CHF 9"]),
+                             .tableRow(["Note", "- PAY 30 at the desk", "> USD only", "$ echo 30"])]
+        let text = TextPreparer.prepare(rows, source: .ocr).map { $0.sentences.joined(separator: " ") }
+        #expect(Array(text) == ["Price, - EUR 12.50, + CA$20, > CHF 9", "Note, PAY 30 at the desk, USD only, echo 30"])
+        #expect(flat("- USD 30", source: .ocr) == "USD 30")
+        #expect(spoken("| Note | > CHF 9 |") == [["Note, CHF 9"]])
+    }
 }
 
 /// The pre-optimization composition, deliberately independent of both iterator entry points.

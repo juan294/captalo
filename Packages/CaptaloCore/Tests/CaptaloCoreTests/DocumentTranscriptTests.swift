@@ -200,18 +200,25 @@ import Testing
         ">= $30 qualifies for free parking.",
         "- $30 applies to each returned ticket.",
         "> € 30 requires a card payment.",
+        ">= USD 30 qualifies for free parking.",
+        "- USD 30 applies to each returned ticket.",
+        "> US$30 requires a card payment.",
+        ">= USD\n30 qualifies for free parking.",
+        "- USD\n30 applies to each returned ticket.",
+        ">=\n€ 30 requires a card payment.",
     ])
     func splittingACellKeepsTheComparisonInPreparedSpeech(_ condition: String) {
         var cells = ferryCells
         cells[4] = TranscriptItem(.paragraph(condition), bounds: cells[4].bounds)
         var reported = mergedFerry
-        reported[1][0] = "North \(condition)\nSouth \(ferryRows[2][1])"
+        let unwrapped = condition.replacingOccurrences(of: "\n", with: " ")
+        reported[1][0] = "North \(unwrapped)\nSouth \(ferryRows[2][1])"
         let blocks = DocumentTranscript.blocks(cells + [ferryTable(reported)])
         var expected = ferryRows
         expected[1][1] = condition
         #expect(blocks == expected.map(Block.tableRow))
         let north = TextPreparer.units(for: .document(blocks)).filter { $0.paragraphID == 1 }
-        #expect(north.map(\.text).joined(separator: " ").contains("North, \(condition)"))
+        #expect(north.map(\.text).joined(separator: " ").contains("North, \(unwrapped)"))
     }
 
     @Test func mergedTableRequiresCompleteAlignedCells() {
