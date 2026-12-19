@@ -4,6 +4,11 @@ All notable changes to Cáptalo are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Fixed
+
+- Fixed the reading order of a three-by-three borderless ferry timetable that macOS 27.2.1 reported as two rows and two columns in Preview. The first route’s payment terms now come before the second route.
+- Preparing speech from OCR table cells now preserves numeric signs in values such as `>30`, `>= $30` and `- 5`.
+
 ## [1.0.2-beta.1] - 2026-12-15
 
 1.0.2-beta.1 (build 5)

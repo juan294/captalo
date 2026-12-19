@@ -160,6 +160,119 @@ import Testing
         ])
     }
 
+    /// Preview at 2x on macOS 27.2.1. Vision returned all nine paragraphs and a table with merged cells.
+    private let ferryRows = [
+        ["Ferry", "Times", "Payment"],
+        ["North", "Alpha. Boats leave at six and return at noon with the catch.", "Delta. Bring cash, because the kiosk takes no cards at all."],
+        ["South", "Bravo. Boats leave at nine and carry only passengers and post.", "Echo. Buy the ticket online and show the code at the gate."],
+    ]
+
+    private var ferryCells: [TranscriptItem] {
+        [
+            paragraph("Ferry", 0.060, 0.153, 0.060, 0.051), paragraph("Times", 0.276, 0.154, 0.067, 0.044),
+            paragraph("Payment", 0.615, 0.159, 0.092, 0.040), paragraph("North", 0.061, 0.265, 0.051, 0.041),
+            paragraph(ferryRows[1][1], 0.276, 0.265, 0.301, 0.077), paragraph("South", 0.060, 0.524, 0.055, 0.041),
+            paragraph(ferryRows[2][1], 0.278, 0.524, 0.270, 0.080), paragraph(ferryRows[1][2], 0.612, 0.269, 0.258, 0.071),
+            paragraph(ferryRows[2][2], 0.613, 0.529, 0.261, 0.077),
+        ]
+    }
+
+    private var mergedFerry: [[String]] {
+        [
+            ["Ferry Times", "Payment"],
+            ["North \(ferryRows[1][1])\nSouth \(ferryRows[2][1])", "\(ferryRows[1][2])\n\(ferryRows[2][2])"],
+        ]
+    }
+
+    private func ferryTable(_ rows: [[String]]) -> TranscriptItem {
+        TranscriptItem(.table(rows), bounds: CGRect(x: 0.063, y: 0.147, width: 0.817, height: 0.662))
+    }
+
+    @Test func mergedTableKeepsEachPaymentWithItsRoute() {
+        let items = ferryCells + [ferryTable(mergedFerry)]
+        let expected = ferryRows.map(Block.tableRow)
+        #expect(DocumentTranscript.blocks(items) == expected)
+        #expect(DocumentTranscript.blocks(items.reversed()) == expected)
+    }
+
+    @Test(arguments: [
+        ">30 minutes late requires a new ticket.",
+        ">= $30 qualifies for free parking.",
+        "- $30 applies to each returned ticket.",
+        "> € 30 requires a card payment.",
+    ])
+    func splittingACellKeepsTheComparisonInPreparedSpeech(_ condition: String) {
+        var cells = ferryCells
+        cells[4] = TranscriptItem(.paragraph(condition), bounds: cells[4].bounds)
+        var reported = mergedFerry
+        reported[1][0] = "North \(condition)\nSouth \(ferryRows[2][1])"
+        let blocks = DocumentTranscript.blocks(cells + [ferryTable(reported)])
+        var expected = ferryRows
+        expected[1][1] = condition
+        #expect(blocks == expected.map(Block.tableRow))
+        let north = TextPreparer.units(for: .document(blocks)).filter { $0.paragraphID == 1 }
+        #expect(north.map(\.text).joined(separator: " ").contains("North, \(condition)"))
+    }
+
+    @Test func mergedTableRequiresCompleteAlignedCells() {
+        let reported = ferryTable(mergedFerry)
+        let expected = mergedFerry.map(Block.tableRow)
+        #expect(DocumentTranscript.blocks(ferryCells.dropLast() + [reported]) == expected)
+        var shifted = ferryCells
+        shifted[6] = paragraph(ferryRows[2][1], 0.278, 0.610, 0.270, 0.080)
+        #expect(DocumentTranscript.blocks(shifted + [reported]) == expected)
+        #expect(DocumentTranscript.blocks(ferryCells + [paragraph("Extra", 0.4, 0.4, 0.1), reported]) == expected)
+        // Inside the reported table, but below the grid. Every paragraph has to belong to a cell.
+        #expect(DocumentTranscript.blocks(ferryCells + [paragraph("Extra", 0.4, 0.70, 0.1), reported]) == expected)
+    }
+
+    @Test func overlappingCellsDoNotOverrideTheReportedTable() {
+        let reported = ferryTable(mergedFerry)
+        let expected = mergedFerry.map(Block.tableRow)
+        var coincident = ferryCells
+        for (time, payment) in [(1, 2), (4, 7), (6, 8)] {
+            coincident[payment] = TranscriptItem(coincident[payment].content, bounds: coincident[time].bounds)
+        }
+        var wide = ferryCells
+        wide[4] = paragraph(ferryRows[1][1], 0.276, 0.265, 0.35, 0.077)
+        var tall = ferryCells
+        tall[4] = paragraph(ferryRows[1][1], 0.276, 0.265, 0.301, 0.28)
+        for cells in [coincident, wide, tall] {
+            #expect(DocumentTranscript.blocks(cells + [reported]) == expected)
+            #expect(DocumentTranscript.blocks([reported] + cells.reversed()) == expected)
+        }
+    }
+
+    @Test func conflictingCellsDoNotOverrideTheReportedTable() {
+        var changed = mergedFerry
+        changed[1][1] += " No checks."
+        var swapped = mergedFerry
+        swapped[1].swapAt(0, 1)
+        var reversedPayments = mergedFerry
+        reversedPayments[1][1] = "\(ferryRows[2][2])\n\(ferryRows[1][2])"
+        var differentHeading = mergedFerry
+        differentHeading[0][0] = "Ferry Dates"
+        var ragged = mergedFerry
+        ragged[1].append("Additional terms")
+        for rows in [changed, swapped, reversedPayments, differentHeading, ragged, ferryRows] {
+            #expect(DocumentTranscript.blocks(ferryCells + [ferryTable(rows)]) == rows.map(Block.tableRow))
+        }
+    }
+
+    @Test func refinedTableStaysBetweenItsHeadingAndFooter() {
+        let heading = paragraph("Departures", 0.1, 0.05)
+        let footer = paragraph("Payment", 0.1, 0.91)
+        let items = [footer, ferryTable(mergedFerry), heading] + ferryCells
+        #expect(DocumentTranscript.blocks(items) == [.paragraph("Departures")] + ferryRows.map(Block.tableRow) + [.paragraph("Payment")])
+    }
+
+    @Test func eachTableUsesOnlyItsOwnParagraphs() {
+        let rows = [["Ferry Times", "Payment"], ["West at noon", "Cards only"]]
+        let other = TranscriptItem(.table(rows), bounds: CGRect(x: 0.06, y: 0.84, width: 0.82, height: 0.15))
+        let items = [other, ferryTable(mergedFerry)] + ferryCells
+        #expect(DocumentTranscript.blocks(items) == (ferryRows + rows).map(Block.tableRow))
+    }
+
     @Test func textAroundABorderlessTableKeepsItsPlace() {
         let items = [paragraph("After the table.", 0.07, 0.8), paragraph("Before the table.", 0.07, 0.03)] + borderless()
         let blocks = DocumentTranscript.blocks(items)

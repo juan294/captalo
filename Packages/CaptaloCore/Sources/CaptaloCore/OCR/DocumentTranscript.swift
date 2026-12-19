@@ -46,10 +46,15 @@ public enum DocumentTranscript {
     }
 
     static func ordered(_ raw: [TranscriptItem]) -> [TranscriptItem] {
-        let structures = raw.filter { if case .paragraph = $0.content { false } else { true } }
-        let items = raw.filter { item in
-            guard case let .paragraph(text) = item.content else { return true }
-            return !structures.contains { contained(item.bounds, in: $0.bounds) || repeats(text, item.bounds, of: $0) }
+        func isParagraph(_ item: TranscriptItem) -> Bool {
+            if case .paragraph = item.content { true } else { false }
+        }
+        let structures = raw.filter { !isParagraph($0) }
+        let paragraphs = structures.isEmpty ? raw : raw.filter(isParagraph)
+        let items = raw.compactMap { item -> TranscriptItem? in
+            guard case let .paragraph(text) = item.content else { return refiningMergedTable(item, paragraphs: paragraphs) }
+            let repeated = structures.contains { contained(item.bounds, in: $0.bounds) || repeats(text, item.bounds, of: $0) }
+            return repeated ? nil : item
         }
         guard let (grid, others) = grid(in: items) else { return banded(items) }
         func isBeside(_ item: TranscriptItem) -> Bool {
@@ -65,6 +70,41 @@ public enum DocumentTranscript {
         guard spanned.count > 1 else { return banded(others + [grid], neverWide: grid) }
         return banded(away.filter { $0.bounds.midY < grid.bounds.minY }) + banded(beside + [grid], neverWide: grid)
             + banded(away.filter { $0.bounds.midY >= grid.bounds.minY })
+    }
+
+    /// Vision can merge columns in a heading and put all data rows in one row. The individual
+    /// paragraphs still have cell positions. Keep the table's bounds for ordering the page.
+    private static func refiningMergedTable(_ item: TranscriptItem, paragraphs: [TranscriptItem]) -> TranscriptItem {
+        guard case let .table(rows) = item.content, rows.count == 2, rows[0].count > 1,
+              rows[0].count == rows[1].count else { return item }
+        let minimumCells = gridRows * (rows[0].count + 1)
+        guard paragraphs.count >= minimumCells, rows[0].allSatisfy({ wordCount($0) < headerWords }) else { return item }
+        let cells = paragraphs.filter { contained($0.bounds, in: item.bounds) }
+        guard cells.count >= minimumCells, let (grid, rest) = grid(in: cells, requireSeparateCells: true),
+              rest.isEmpty, case let .table(detail) = grid.content, detail[0].count > rows[0].count,
+              matchesMergedCells(rows, detail: detail) else { return item }
+        return TranscriptItem(grid.content, bounds: item.bounds)
+    }
+
+    /// Each reported heading must span whole columns. Joining those columns row by row must
+    /// recover its corresponding body cell exactly, apart from line breaks and spacing.
+    private static func matchesMergedCells(_ rows: [[String]], detail: [[String]]) -> Bool {
+        func words(_ text: String) -> [Substring] { text.split(whereSeparator: \.isWhitespace) }
+        var column = 0
+        for (heading, body) in zip(rows[0], rows[1]) {
+            let start = column
+            var remaining = words(heading)[...]
+            while !remaining.isEmpty {
+                guard column < detail[0].count else { return false }
+                let label = words(detail[0][column])
+                guard !label.isEmpty, remaining.starts(with: label) else { return false }
+                remaining = remaining.dropFirst(label.count)
+                column += 1
+            }
+            let combined = detail.dropFirst().flatMap { $0[start..<column] }.flatMap(words)
+            guard start < column, combined == words(body) else { return false }
+        }
+        return column == detail[0].count
     }
 
     static func banded(_ items: [TranscriptItem], neverWide: TranscriptItem? = nil) -> [TranscriptItem] {
@@ -104,7 +144,7 @@ public enum DocumentTranscript {
     /// Vision on macOS 26 does not report a borderless table whose cells are sentences. Short labels
     /// down the left, each with the same cells beside it and a sentence in every row below the first,
     /// become one table. Returns the table and the items outside it, or nil.
-    static func grid(in items: [TranscriptItem]) -> (grid: TranscriptItem, others: [TranscriptItem])? {
+    static func grid(in items: [TranscriptItem], requireSeparateCells: Bool = false) -> (grid: TranscriptItem, others: [TranscriptItem])? {
         let cells = items.enumerated().compactMap { index, item -> GridCell? in
             guard case let .paragraph(text) = item.content else { return nil }
             return GridCell(index: index, text: text, words: wordCount(text), bounds: item.bounds)
@@ -126,6 +166,7 @@ public enum DocumentTranscript {
             guard rows.count >= gridRows, Set(used).count == used.count,
                   rows.allSatisfy({ aligned($0, with: rows[0]) }),
                   rows.dropFirst().allSatisfy({ $0.contains { $0.words > labelWords } }) else { continue }
+            if requireSeparateCells && !separateCells(rows) { continue }
             let area = rows.joined().reduce(rows[0][0].bounds) { $0.union($1.bounds) }
             let taken = Set(used)
             let others = items.enumerated().filter { !taken.contains($0.offset) }.map(\.element)
@@ -133,6 +174,17 @@ public enum DocumentTranscript {
             return (TranscriptItem(.table(rows.map { $0.map(\.text) }), bounds: area), others)
         }
         return nil
+    }
+
+    /// Only override a reported table when separate rows and cells establish the order without ties.
+    private static func separateCells(_ rows: [[GridCell]]) -> Bool {
+        var previousBottom = -CGFloat.infinity
+        for row in rows {
+            guard row.allSatisfy({ $0.bounds.minY >= previousBottom }),
+                  zip(row, row.dropFirst()).allSatisfy({ $0.bounds.maxX <= $1.bounds.minX }) else { return false }
+            previousBottom = row.reduce(previousBottom) { max($0, $1.bounds.maxY) }
+        }
+        return true
     }
 
     struct GridCell {

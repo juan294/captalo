@@ -132,6 +132,23 @@ import Testing
         let blocks: [Block] = [.tableRow(["Item", "Price"]), .listItem("- milk"), .paragraph("Total due.")]
         #expect(TextPreparer.prepare(blocks, source: .ocr).map(\.sentences) == [["Item, Price"], ["milk"], ["Total due."]])
     }
+
+    @Test func ocrCellsDistinguishNumericComparisonsFromQuotes() {
+        let rows: [Block] = [.tableRow(["Time", ">30 minutes", ">= 15", "> -2"]),
+                             .tableRow(["Note", "> quoted line\n> 3 days", ">> nested quote"])]
+        let text = TextPreparer.prepare(rows, source: .ocr).map { $0.sentences.joined(separator: " ") }
+        #expect(Array(text) == ["Time, >30 minutes, >= 15, > -2", "Note, quoted line > 3 days, nested quote"])
+        #expect(flat("> 3 days", source: .ocr) == "3 days")
+        #expect(spoken("| Note | > 3 days |") == [["Note, 3 days"]])
+    }
+
+    @Test func ocrCellsKeepCurrencyAndSignedAmounts() {
+        let rows: [Block] = [.tableRow(["Price", "$ 30", "- 5", "+ 10"]), .tableRow(["Note", "- cash", "$ echo total"])]
+        let text = TextPreparer.prepare(rows, source: .ocr).map { $0.sentences.joined(separator: " ") }
+        #expect(Array(text) == ["Price, $ 30, - 5, + 10", "Note, cash, echo total"])
+        #expect(flat("- 5", source: .ocr) == "5")
+        #expect(spoken("| List | - 5 |") == [["List, 5"]])
+    }
 }
 
 /// The pre-optimization composition, deliberately independent of both iterator entry points.

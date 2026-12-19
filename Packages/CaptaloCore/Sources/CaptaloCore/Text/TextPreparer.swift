@@ -194,7 +194,8 @@ public enum TextPreparer {
         case let .paragraph(raw), let .listItem(raw):
             text = cleanProse(raw, source: source)
         case let .tableRow(cells):
-            text = cells.map { cleanProse($0, source: source) }.filter { !$0.isEmpty }.joined(separator: ", ")
+            let markers = source == .ocr ? Pattern.ocrCellMarkers : Pattern.proseMarkers
+            text = cells.map { cleanProse($0, source: source, markers: markers) }.filter { !$0.isEmpty }.joined(separator: ", ")
         case let .codeLine(raw):
             // Code is spoken as written, minus noise and a line-start prompt symbol.
             text = collapseWhitespace(Pattern.prompt.replace(removeNoise(normalizeCharacters(raw)), ""))
@@ -202,7 +203,7 @@ public enum TextPreparer {
         return Paragraph(text: text)
     }
 
-    static func cleanProse(_ raw: String, source: TextSource) -> String {
+    static func cleanProse(_ raw: String, source: TextSource, markers: [Pattern] = Pattern.proseMarkers) -> String {
         // Not redundant for selection text: normalization is not idempotent
         // (an NBSP or CR joined to a zero-width scalar survives one pass).
         var text = normalizeCharacters(raw)
@@ -210,7 +211,7 @@ public enum TextPreparer {
             text = Pattern.ocrHyphenBreak.replace(text, "$1$2")
         }
         text = removeNoise(text)
-        for marker in [Pattern.headingMark, .quoteMark, .bullet, .numberedBullet, .prompt] {
+        for marker in markers {
             text = marker.replace(text, "")
         }
         text = Pattern.markdownLink.replace(text, "$1")
@@ -280,6 +281,13 @@ struct Pattern: @unchecked Sendable {
     static let bullet = Pattern(#"^[ \t]*[-*+•][ \t]+"#, lines: true)
     static let numberedBullet = Pattern(#"^[ \t]*\d{1,3}[.)][ \t]+"#, lines: true)
     static let prompt = Pattern(#"^[ \t]*[$%❯➜›»][ \t]+"#, lines: true)
+    static let proseMarkers = [headingMark, quoteMark, bullet, numberedBullet, prompt]
+    /// Splitting an OCR table can put a comparison or amount at the start of a cell.
+    /// Keep the sign in values such as ">30", ">= $30", "$ 30" and "- 5".
+    static let ocrCellMarkers = proseMarkers.map { marker in
+        let numericValue = #"^[ \t]*(?:>=?|[$+-])[ \t+−\p{Sc}-]*[.,]?\d"#
+        return Pattern("(?!\(numericValue))" + marker.regex.pattern, lines: true)
+    }
     static let markdownLink = Pattern(#"!?\[([^\]]*)\]\([^)\s]*\)"#)
     /// Trailing sentence punctuation after a URL stays in the text.
     static let url = Pattern(#"\b(?:https?|ftp)://(?:www\.)?([^/\s:?#]+)\S*?(?=[.,;:!?)\]]*(?:\s|$))"#)
