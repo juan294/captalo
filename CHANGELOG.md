@@ -4,13 +4,28 @@ All notable changes to Cáptalo are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
-## [1.0.0] - 2026-12-11
+## [1.0.2-beta.2] - 2026-12-19
 
-Build 4. The first production release.
+1.0.2-beta.2 (build 6)
+
+Local test candidate. Compare it with the published beta using `git diff v1.0.2-beta.1...develop`.
+
+### Fixed
+
+- Fixed the reading order of a three-by-three borderless ferry timetable that macOS 27.2.1 reported as two rows and two columns in Preview. The first route’s payment terms now come before the second route.
+- Preparing speech from OCR table cells now preserves numeric signs in values such as `>30`, `>= $30`, `- USD 30` and `> US$30`.
+
+## [1.0.2-beta.1] - 2026-12-15
+
+1.0.2-beta.1 (build 5)
 
 ### Changed
 
-- Cáptalo leaves beta. Reading selected text, reading a screen region and speech work as in 1.0.0-beta.3.
+- Cáptalo can skip cleanup when a selection is a single ASCII paragraph that starts with a letter and uses simple spacing and punctuation. Speech speed and screen recognition are unchanged.
+
+## 1.0.0 (unpublished candidate) - 2026-12-11
+
+Build 4 was tested locally. The last published build before 1.0.2-beta.1 was 1.0.0-beta.3.
 
 ## [1.0.0-beta.3] - 2026-11-25
 
@@ -46,8 +61,9 @@ Build 1, commit `bb97faa`. The build record includes uncommitted changes.
 
 - First Cáptalo beta: reads selected text and text in a screen region aloud on your Mac, on macOS 26 or later.
 
-[Unreleased]: https://github.com/juan294/captalo/compare/v1.0.0...develop
-[1.0.0]: https://github.com/juan294/captalo/compare/v1.0.0-beta.3...v1.0.0
+[Unreleased]: https://github.com/juan294/captalo/compare/v1.0.2-beta.1...develop
+[1.0.2-beta.2]: docs/plans/2026-12-19-borderless-table-order-notes.md#checks-and-findings
+[1.0.2-beta.1]: https://github.com/juan294/captalo/compare/v1.0.0-beta.3...v1.0.2-beta.1
 [1.0.0-beta.3]: https://github.com/juan294/captalo/compare/v1.0.0-beta.2...v1.0.0-beta.3
 [1.0.0-beta.2]: https://github.com/juan294/captalo/compare/v1.0.0-beta.1...v1.0.0-beta.2
 [1.0.0-beta.1]: https://github.com/juan294/captalo/releases/tag/v1.0.0-beta.1

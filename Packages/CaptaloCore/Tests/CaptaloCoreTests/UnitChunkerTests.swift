@@ -115,9 +115,14 @@ import Testing
     static let paragraph = (0..<sentenceCount).map { "Sentence number \($0) reads aloud." }.joined(separator: " ")
 
     @Test func firstUnitThroughTheProductionChain() {
-        let units = TextPreparer.units(for: .text(Self.paragraph))
-        #expect(units.next()?.text == "Sentence number 0 reads aloud.")
-        #expect(units.next()?.text == "Sentence number 1 reads aloud.")
+        let counter = SegmentationCounter()
+        SegmentationCounter.$current.withValue(counter) {
+            let units = TextPreparer.units(for: .text(Self.paragraph))
+            #expect(units.next()?.text == "Sentence number 0 reads aloud.")
+            #expect(counter.value <= 2)
+            #expect(units.next()?.text == "Sentence number 1 reads aloud.")
+        }
+        #expect(counter.value <= 3)
     }
 
     /// The tokenizer and the chunker both run on demand: the first unit costs

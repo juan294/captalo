@@ -143,12 +143,42 @@ public enum TextPreparer {
     /// The iterator behind `units(for:)`, with its preparation counters (tests).
     static func unitIterator(
         for content: ReadingContent
-    ) -> UnitChunker<LazyFilterSequence<LazyMapSequence<AnySequence<Block>, Paragraph>>>.Iterator {
-        let (blocks, source): (AnySequence<Block>, TextSource) = switch content {
-        case let .text(text): (AnySequence(blocks(fromSelection: text)), .selection)
-        case let .document(blocks): (AnySequence(blocks), .ocr)
+    ) -> UnitChunker<AnySequence<Paragraph>>.Iterator {
+        let paragraphs: AnySequence<Paragraph>
+        switch content {
+        case let .text(text):
+            if let plain = plainParagraph(text) {
+                paragraphs = AnySequence([Paragraph(text: plain)])
+            } else {
+                paragraphs = AnySequence(prepare(blocks(fromSelection: text), source: .selection))
+            }
+        case let .document(blocks):
+            paragraphs = AnySequence(prepare(blocks, source: .ocr))
         }
-        return UnitChunker(prepare(blocks, source: source)).makeIterator()
+        return UnitChunker(paragraphs).makeIterator()
+    }
+
+    /// Only skip cleanup when it cannot change this single ASCII paragraph.
+    /// A leading letter excludes list markers. Keep this set in sync with cleanProse.
+    static func plainParagraph(_ text: String) -> String? {
+        let bytes = text.utf8
+        guard let first = bytes.first, (65...90).contains(first) || (97...122).contains(first) else { return nil }
+        let newline = bytes.last == 10
+        var space = false
+        for byte in bytes.dropLast(newline ? 1 : 0) {
+            switch byte {
+            case 32:
+                guard !space else { return nil }
+                space = true
+            // Letters, digits and ! " ' ( ) , . ; ?
+            case 65...90, 97...122, 48...57, 33, 34, 39...41, 44, 46, 59, 63:
+                space = false
+            default:
+                return nil
+            }
+        }
+        guard space || newline else { return text }
+        return String(text.dropLast(space && newline ? 2 : 1))
     }
 
     /// False when cleanup leaves nothing to say: silence, like an empty selection.
@@ -164,7 +194,8 @@ public enum TextPreparer {
         case let .paragraph(raw), let .listItem(raw):
             text = cleanProse(raw, source: source)
         case let .tableRow(cells):
-            text = cells.map { cleanProse($0, source: source) }.filter { !$0.isEmpty }.joined(separator: ", ")
+            let markers = source == .ocr ? Pattern.ocrCellMarkers : Pattern.proseMarkers
+            text = cells.map { cleanProse($0, source: source, markers: markers) }.filter { !$0.isEmpty }.joined(separator: ", ")
         case let .codeLine(raw):
             // Code is spoken as written, minus noise and a line-start prompt symbol.
             text = collapseWhitespace(Pattern.prompt.replace(removeNoise(normalizeCharacters(raw)), ""))
@@ -172,7 +203,7 @@ public enum TextPreparer {
         return Paragraph(text: text)
     }
 
-    static func cleanProse(_ raw: String, source: TextSource) -> String {
+    static func cleanProse(_ raw: String, source: TextSource, markers: [Pattern] = Pattern.proseMarkers) -> String {
         // Not redundant for selection text: normalization is not idempotent
         // (an NBSP or CR joined to a zero-width scalar survives one pass).
         var text = normalizeCharacters(raw)
@@ -180,7 +211,7 @@ public enum TextPreparer {
             text = Pattern.ocrHyphenBreak.replace(text, "$1$2")
         }
         text = removeNoise(text)
-        for marker in [Pattern.headingMark, .quoteMark, .bullet, .numberedBullet, .prompt] {
+        for marker in markers {
             text = marker.replace(text, "")
         }
         text = Pattern.markdownLink.replace(text, "$1")
@@ -250,6 +281,17 @@ struct Pattern: @unchecked Sendable {
     static let bullet = Pattern(#"^[ \t]*[-*+•][ \t]+"#, lines: true)
     static let numberedBullet = Pattern(#"^[ \t]*\d{1,3}[.)][ \t]+"#, lines: true)
     static let prompt = Pattern(#"^[ \t]*[$%❯➜›»][ \t]+"#, lines: true)
+    static let proseMarkers = [headingMark, quoteMark, bullet, numberedBullet, prompt]
+    /// Splitting an OCR table can put a comparison or amount at the start of a cell.
+    /// Keep signs on amounts such as ">= USD 30" or "- US$30", but strip the bullet on "- PAY 30".
+    static let ocrCellMarkers: [Pattern] = {
+        let codes = Locale.Currency.isoCurrencies.map { NSRegularExpression.escapedPattern(for: $0.identifier) }.joined(separator: "|")
+        let currency = #"(?:\#(codes)|[A-Z]{1,3}(?=\p{Sc}))"#
+        // Vision can wrap a cell between the operator, currency and amount.
+        let signsAndSpacing = #"[\s+−\p{Sc}-]*"#
+        let numericValue = #"^[ \t]*(?:>=?|[$+-])\#(signsAndSpacing)(?:\#(currency)\#(signsAndSpacing))?[.,]?\d"#
+        return proseMarkers.map { Pattern("(?!\(numericValue))" + $0.regex.pattern, lines: true) }
+    }()
     static let markdownLink = Pattern(#"!?\[([^\]]*)\]\([^)\s]*\)"#)
     /// Trailing sentence punctuation after a URL stays in the text.
     static let url = Pattern(#"\b(?:https?|ftp)://(?:www\.)?([^/\s:?#]+)\S*?(?=[.,;:!?)\]]*(?:\s|$))"#)
