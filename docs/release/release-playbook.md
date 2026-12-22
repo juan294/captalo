@@ -41,7 +41,7 @@ Machine-readable selection and gaps are recorded in `.rpi/release-profile.json`.
 5. Run one fresh-context Wave B charter for production runtime releases; a beta does not need one (owner decision 2026-11-25). Try repeated actions, errors and recovery, interruption, a second app/session, locale/device changes, copy versus result, downstream state, and whether the resulting behavior should exist. Report each maneuver as PASS, FAIL or N/A with reason. Repair S1/S2 findings and verify those repairs; S3/S4 require an owner-approved known-issue disposition.
 6. Analyze the exact candidate's evidence with a tested analyzer. It must reject zero passes, missing/failed/skipped required probes, mismatched commit/bundle digest, missing cleanup, and missing required real-Mac or charter evidence. The analyzer is `Scripts/release-evidence`: `template --app <Captalo.app>` prints an evidence file bound to the exact bundle, and `check --app <Captalo.app> --evidence <file>` must exit 0. Keep the filled file under ignored `.local/`. The required probes and charter maneuvers are listed in the script; removing one needs an owner decision. Run it in a clean checkout of the candidate commit, with that commit's `.rpi/local/verification.json`. It does not replace the version, signature, model identity and application-test gates of the other steps. A prose checklist cannot substitute for it. Owner decision 2026-11-25: this step is required for every production release and is not required for a beta, because betas collect the real-Mac evidence that it needs.
 7. Present source and bundle identity, automated results, runtime evidence, privacy/offline evidence, known issues, signing/distribution status and rollback artifact to Juan. Obtain the authorization required for the concrete publication action.
-8. Promote the verified tree with a merge commit, confirm its identity, then create the release tag last through `rpi-release`. Never tag an unverified merge result. Publish only the authorized artifact/destination and inspect the exact resulting release. No rerun/re-push debugging loop.
+8. Prepare, build and test the candidate on `develop`; never check out `main` (owner decision 2026-12-22). Only at publication, promote the verified tree to `main` with a merge commit made without a checkout, confirm that its tree equals the candidate's tree, then create the release tag last through `rpi-release`. Never tag an unverified merge result. Publish only the authorized artifact/destination and inspect the exact resulting release. No rerun/re-push debugging loop.
 
 ## Versions
 
@@ -51,7 +51,8 @@ Owner decision 2026-11-23: every release, beta or production, sets its version a
 | --- | --- | --- |
 | Version | `X.Y.Z` | `X.Y.Z-beta.N` |
 | Tag | `vX.Y.Z` | `vX.Y.Z-beta.N` |
-| Cut from | `main`, after a merge-commit promotion | `develop` |
+| Built and tested on | `develop` | `develop` |
+| Tagged on | the `main` merge commit, with the same tree as the candidate | the `develop` commit |
 | GitHub release | normal | `--prerelease` |
 | Panel footer | `vX.Y.Z` | `vX.Y.Z beta N` |
 

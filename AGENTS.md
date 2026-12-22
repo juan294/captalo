@@ -43,6 +43,7 @@ Runtime voice/capture validation and signed distribution are separate from these
 
 - `origin`: `juan294/captalo`; `upstream`: `Shreysid/Sotto` for fetch only.
 - Integration branch: `develop`. Production branch: `main`.
+- Always stay on `develop`. Never check out `main`, including for release candidates. `main` receives only the merge commit of a published production release.
 - Work in isolated worktrees or local temporary branches, then integrate reviewed changes locally into `develop`.
 - Keep upstream history and use a merge commit when promoting `develop` to `main`; never rewrite upstream history or push to upstream.
 - No release, app distribution, signing/account changes, or production publication follows from local setup authorization. Inspect triggers and require explicit publication scope before external writes.
