@@ -4,6 +4,21 @@ All notable changes to Cáptalo are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+## [1.0.2] - 2026-12-22
+
+1.0.2 (build 7)
+
+First production release. The app code is the same as 1.0.2-beta.2.
+
+### Known issues
+
+- Another copy made while Cáptalo reads a selection can be spoken, or replaced by the earlier clipboard, in apps that need Copy.
+- Pressing Read with nothing selected does not stop speech at once in Preview and Rex. Use Stop.
+- Ambiguous columns, tables, and label and value rows can be read in the wrong order.
+- Speech memory stays high after heavy use.
+- Holding Escape for over 30 seconds after cancelling a region can reach the source app.
+- One very large paragraph can delay the first speech and Stop.
+
 ## [1.0.2-beta.2] - 2026-12-19
 
 1.0.2-beta.2 (build 6)
@@ -59,7 +74,8 @@ Build 1, commit `bb97faa`. The build record includes uncommitted changes.
 
 - First Cáptalo beta: reads selected text and text in a screen region aloud on your Mac, on macOS 26 or later.
 
-[Unreleased]: https://github.com/juan294/captalo/compare/v1.0.2-beta.2...develop
+[Unreleased]: https://github.com/juan294/captalo/compare/v1.0.2...develop
+[1.0.2]: https://github.com/juan294/captalo/compare/v1.0.2-beta.2...v1.0.2
 [1.0.2-beta.2]: https://github.com/juan294/captalo/compare/v1.0.2-beta.1...v1.0.2-beta.2
 [1.0.2-beta.1]: https://github.com/juan294/captalo/compare/v1.0.0-beta.3...v1.0.2-beta.1
 [1.0.0-beta.3]: https://github.com/juan294/captalo/compare/v1.0.0-beta.2...v1.0.0-beta.3

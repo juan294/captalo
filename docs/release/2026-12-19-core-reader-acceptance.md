@@ -54,4 +54,6 @@ These decisions cover the 1.0.2 production release. They do not approve its publ
 - **Reading order (S4, A9):** accepted. The [repair plan](../plans/2026-12-22-reader-known-issues.md) is approved for the next release. Label and value rows stay a known limit.
 - **Markdown triage script (S4, QA-L1):** tracked in `cc-rpi`, and left out of the app's release notes.
 
+**Listening (rows 4 and 21):** on 22 December Juan listened to build 6 and reported that it sounds fine. The report gave no detail for each voice, speed or output switch. Build 7 carries the same app code and voice files.
+
 The 1.0.2 release notes must list every accepted issue above except the Markdown script. The clean-install test must also time the first screen recognition, which took 60 to 72 seconds in one test process.
