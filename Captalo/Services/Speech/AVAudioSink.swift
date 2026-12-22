@@ -6,6 +6,10 @@ import Foundation
 /// On `AVAudioEngineConfigurationChange` (headphones unplugged, device
 /// switched) it restarts the engine and reports the change, so the reading
 /// replays from the start of the audible unit (owner decision 6).
+///
+/// An engine can lose its device for good: when a Bluetooth output disconnected,
+/// its output unit was left with no device and every later start failed (D41).
+/// A failed start therefore builds a new engine, once, and tries again.
 nonisolated final class AVAudioSink: AudioSink, @unchecked Sendable {
     static let sampleRate = 24_000.0
     /// The largest render slice the nodes accept. The defaults follow the
@@ -18,8 +22,12 @@ nonisolated final class AVAudioSink: AudioSink, @unchecked Sendable {
     /// 16384 covers the HAL range at any device rate down to 6 kHz.
     static let maximumFramesToRender: AUAudioFrameCount = 16384
 
-    private let engine = AVAudioEngine()
-    private let player = AVAudioPlayerNode()
+    private(set) var engine = AVAudioEngine()
+    private var player = AVAudioPlayerNode()
+    /// The last replaced engine, kept until the next rebuild: releasing an engine
+    /// inside its own configuration-change notification can deadlock
+    /// (AVAudioEngineConfigurationChange documentation).
+    private var abandoned: AVAudioEngine?
     private let format = AVAudioFormat(standardFormatWithSampleRate: AVAudioSink.sampleRate, channels: 1)!
     private let lock = NSLock()
     /// A player stop completes every dropped buffer; the gate keeps those
@@ -29,11 +37,7 @@ nonisolated final class AVAudioSink: AudioSink, @unchecked Sendable {
     private var onConfigurationChange: (@Sendable () -> Void)?
 
     init() {
-        engine.attach(player)
-        engine.connect(player, to: engine.mainMixerNode, format: format)
-        observer = NotificationCenter.default.addObserver(
-            forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil
-        ) { [weak self] _ in self?.configurationChanged() }
+        connectEngine()
     }
 
     deinit {
@@ -55,13 +59,18 @@ nonisolated final class AVAudioSink: AudioSink, @unchecked Sendable {
         samples.withUnsafeBufferPointer { source in
             buffer.floatChannelData![0].update(from: source.baseAddress!, count: samples.count)
         }
-        let gated = gate.gated(played)
-        return lock.withLock {
-            do { try startEngine() } catch { return false }
+        let (scheduled, rebuiltHandler) = lock.withLock { () -> (Bool, (@Sendable () -> Void)?) in
+            let rebuilt: Bool
+            do { rebuilt = try startOrRebuildEngine() } catch { return (false, nil) }
+            // After the start: a rebuild invalidates the gate.
+            let gated = gate.gated(played)
             player.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) { _ in gated() }
             if !player.isPlaying { player.play() }
-            return true
+            return (true, rebuilt ? onConfigurationChange : nil)
         }
+        // Buffers left on the old engine never complete, so the session replays them.
+        rebuiltHandler?()
+        return scheduled
     }
 
     func stop() {
@@ -83,13 +92,45 @@ nonisolated final class AVAudioSink: AudioSink, @unchecked Sendable {
         try engine.start()
     }
 
-    private func configurationChanged() {
+    /// Starts the engine, or a new one when it cannot start. True after a rebuild.
+    /// Throws when the new engine cannot start either. Called with `lock` held.
+    private func startOrRebuildEngine() throws -> Bool {
+        do {
+            try startEngine()
+            return false
+        } catch {
+            rebuildEngine()
+            try startEngine()
+            return true
+        }
+    }
+
+    private func rebuildEngine() {
+        gate.invalidate()
+        if let observer { NotificationCenter.default.removeObserver(observer) }
+        abandoned = engine
+        engine = AVAudioEngine()
+        player = AVAudioPlayerNode()
+        connectEngine()
+    }
+
+    private func connectEngine() {
+        engine.attach(player)
+        engine.connect(player, to: engine.mainMixerNode, format: format)
+        observer = NotificationCenter.default.addObserver(
+            forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil
+        ) { [weak self] notification in self?.configurationChanged(of: notification.object as AnyObject?) }
+    }
+
+    func configurationChanged(of changed: AnyObject?) {
         let handler = lock.withLock { () -> (@Sendable () -> Void)? in
+            // A notification already on its way when the engine was replaced.
+            guard changed === engine else { return nil }
             // Invalidate first: the stop below completes every scheduled buffer.
             gate.invalidate()
             player.stop()
             engine.connect(player, to: engine.mainMixerNode, format: format)
-            try? startEngine()
+            _ = try? startOrRebuildEngine()
             return onConfigurationChange
         }
         // The session replays from the start of the audible unit; scheduling

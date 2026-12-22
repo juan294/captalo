@@ -268,6 +268,12 @@ December 11 update: `make panel-render` renders the current menu-bar panel from 
 - Chose: keep the v0.18.3 pin and pass `.cpuOnly` for both stages in `KokoroSynthesizer.makeManager`. Juan approved Alignment; PostAlbert was added for the same defect and routing. Both stages already ran on the CPU on the Mac Studio, and their output is bit-identical.
 - Later: a FluidAudio update can remove the override once its presets carry the fix.
 
+### D41. An engine that lost its device is replaced (owner decision, 2026-12-22)
+
+- Found: on the installed build 8, a Bluetooth output disconnected at 16:27:48 while the engine was running idle. AVAudioEngine tried to select its default-device aggregate, which was already destroyed (error -10851), and its output unit kept device 0. The restart in the configuration-change handler failed and was ignored. Two readings four hours later ended in `voiceError` with no sound. Changing the output device repaired the same process. The file was unchanged since 2026-11-19, so both 1.0.2 betas have the defect.
+- Chose: when a start fails, `AVAudioSink` builds a new engine and player once and tries again. A second failure still ends the reading with a voice error. A rebuild while scheduling reports a configuration change, so audio queued on the old engine is replayed. The old engine is kept until the next rebuild, because releasing it inside its own notification can deadlock.
+- Evidence: `AVAudioSinkTests` puts the output unit in the same state by asking for a device that does not exist. Four of its first five tests failed before the change; a sixth covers replay of queued audio. Removing a temporary virtual output did not reproduce the race in five attempts, so the live disconnect is not proven by a before and after test.
+
 ## Phase 1 handoff (2026-11-15)
 
 - Candidate: branch `feat/core-reader`, commits `a000427` (rename), `7f7737a` (cc-rpi v2.2.0), `6eb0b4a` (foundation), `556c148` (review repairs) and the simplify commit that carries this note. `make verify` (8 checks: whitespace, rpi-installation, core tests debug and release, unsigned Debug and Release builds, log-audit, script-test) passed on the simplify candidate; evidence in the worktree's ignored `.rpi/local/verification.json`.
