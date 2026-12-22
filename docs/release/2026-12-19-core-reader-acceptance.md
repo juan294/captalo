@@ -42,3 +42,14 @@ Before promotion, test the exact signed candidate on a fresh installation and on
 The [beta's known issues](https://github.com/juan294/captalo/releases/tag/v1.0.2-beta.1) include concurrent clipboard changes, empty-selection Stop, holding Escape, long passages, ambiguous layouts (A9), [memory peaks](https://github.com/juan294/captalo/issues/6) (A10) and the repository's Markdown check (QA-L1). The specific table failure remains open for installed verification. No production approval follows from this review.
 
 Wi-Fi, the original speakers, volume, mute and foreground app were restored. The test documents, dedicated Rex session and observers were closed. The integration owner retains the installed beta, rollback copy and private synthetic evidence for the next candidate review. No audio or screen recording was saved.
+
+## Known issues for 1.0.2 (owner decisions, 22 December 2026)
+
+These decisions cover the 1.0.2 production release. They do not approve its publication. Causes and measurements are in the [research report](../research/2026-12-22-reader-known-issues.md).
+
+- **Clipboard race (S3):** accepted, with the exception recorded in the [playbook](release-playbook.md#evidence-and-rollback).
+- **Read with nothing selected (S3, row 10):** accepted. A repair is planned for the next release.
+- **Memory (S4, A10):** measured. The disposition is open.
+- **Escape (S3, D25) and very large paragraphs (S3, D28):** open. Juan asked for recommendations.
+- **Reading order (S4, A9):** research done and a [repair plan](../plans/2026-12-22-reader-known-issues.md) drafted for approval. The disposition for 1.0.2 is open.
+- **Markdown triage script (S4, QA-L1):** tracked in `cc-rpi`, and left out of the app's release notes.

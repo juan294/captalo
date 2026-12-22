@@ -66,3 +66,5 @@ Builds between releases carry the last release's version. The footer tooltip sho
 Keep raw logs, screenshots, fixture captures and audio under ignored `.local/` or `.rpi/local/`; redact any shared report. Curated release summaries may live under `docs/release/`. Each result names the candidate commit, bundle digest, environment, time, command or procedure, outcome and cleanup disposition.
 
 A broken reading workflow, clipboard data loss, privacy violation or permission failure after distribution requires stopping rollout and presenting the exact rollback artifact and scope to Juan. Preserve failure evidence and user data. Restore only after the required authorization; never delete shared caches or reset permissions as a blanket repair.
+
+Explicit exception (owner decision 2026-12-22): the known Copy race is accepted for 1.0.2 and does not by itself stop a rollout. It covers only a copy made by the user or another app during the capture window of up to one second, which can be spoken and replaced by the earlier clipboard, and a source app that copies after that window. The release notes must state it. Any other clipboard loss still stops the rollout.
