@@ -11,9 +11,9 @@ Use a shortcut to listen to a selection, or drag around text you cannot select, 
 
 ## Get started
 
-Cáptalo is in beta. [Download the notarized DMG for 1.0.2-beta.1 and read the known issues](https://github.com/juan294/captalo/releases/tag/v1.0.2-beta.1). You need macOS 26 or later on Apple silicon. Quit any running copy of Cáptalo, open the DMG and drag Cáptalo into Applications. Then open the app and follow Setup in its menu-bar panel.
+Cáptalo is in beta. [Download the notarized DMG for 1.0.2-beta.2 and read the known issues](https://github.com/juan294/captalo/releases/tag/v1.0.2-beta.2). You need macOS 26 or later on Apple silicon. Quit any running copy of Cáptalo, open the DMG and drag Cáptalo into Applications. Then open the app and follow Setup in its menu-bar panel.
 
-This beta can read a borderless table in the wrong order. Draw the region around one column or one cell at a time.
+This beta can read ambiguous columns and tables in the wrong order. Draw the region around one column or section at a time.
 
 | Action | Default shortcut |
 | --- | --- |
@@ -24,7 +24,7 @@ This beta can read a borderless table in the wrong order. Draw the region around
 ## Documentation
 
 - [Project briefing](docs/briefing.md) and [developer setup](AGENTS.md#verification)
-- [Beta test results and known limits](docs/release/2026-12-19-core-reader-acceptance.md)
+- [Beta 1 test results and known limits](docs/release/2026-12-19-core-reader-acceptance.md)
 - [Release procedure](docs/release/release-playbook.md) and [changelog](CHANGELOG.md)
 
 ## License

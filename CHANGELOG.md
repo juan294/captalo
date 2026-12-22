@@ -8,8 +8,6 @@ All notable changes to Cáptalo are recorded here. The format follows [Keep a Ch
 
 1.0.2-beta.2 (build 6)
 
-Local test candidate. Compare it with the published beta using `git diff v1.0.2-beta.1...develop`.
-
 ### Fixed
 
 - Fixed the reading order of a three-by-three borderless ferry timetable that macOS 27.2.1 reported as two rows and two columns in Preview. The first route’s payment terms now come before the second route.
@@ -61,8 +59,8 @@ Build 1, commit `bb97faa`. The build record includes uncommitted changes.
 
 - First Cáptalo beta: reads selected text and text in a screen region aloud on your Mac, on macOS 26 or later.
 
-[Unreleased]: https://github.com/juan294/captalo/compare/v1.0.2-beta.1...develop
-[1.0.2-beta.2]: docs/plans/2026-12-19-borderless-table-order-notes.md#checks-and-findings
+[Unreleased]: https://github.com/juan294/captalo/compare/v1.0.2-beta.2...develop
+[1.0.2-beta.2]: https://github.com/juan294/captalo/compare/v1.0.2-beta.1...v1.0.2-beta.2
 [1.0.2-beta.1]: https://github.com/juan294/captalo/compare/v1.0.0-beta.3...v1.0.2-beta.1
 [1.0.0-beta.3]: https://github.com/juan294/captalo/compare/v1.0.0-beta.2...v1.0.0-beta.3
 [1.0.0-beta.2]: https://github.com/juan294/captalo/compare/v1.0.0-beta.1...v1.0.0-beta.2
