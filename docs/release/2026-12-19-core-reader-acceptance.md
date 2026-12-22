@@ -54,7 +54,7 @@ These decisions cover the 1.0.2 production release. They do not approve its publ
 - **Reading order (S4, A9):** accepted. The [repair plan](../plans/2026-12-22-reader-known-issues.md) is approved for the next release. Label and value rows stay a known limit.
 - **Markdown triage script (S4, QA-L1):** tracked in `cc-rpi`, and left out of the app's release notes.
 
-**Listening (rows 4 and 21):** on 22 December Juan listened to build 6 and reported that it sounds fine. The report gave no detail for each voice, speed or output switch. Build 8 carries the same voice files, and its changed speech steps give bit-identical output on this Mac.
+**Listening (rows 4 and 21):** on 22 December Juan listened to build 6 and reported that it sounds fine. The report gave no detail for each voice, speed or output switch. Builds 8 and 9 carry the same voice files, and their changed speech steps give bit-identical output on this Mac.
 
 The 1.0.2 release notes must list every accepted issue above except the Markdown script. The clean-install test must also time the first screen recognition, which took 60 to 72 seconds in one test process.
 
@@ -69,3 +69,9 @@ Build 7 (`1688a8b`) was notarized and installed on the Mac Studio, and never pub
 **Energy curve.** Given identical inputs, the Prosody stage in the virtual machine returned a different energy curve for one of eight real sentences. Pitch matched on all eight. Whether a real Mac does this is unknown.
 
 **48-token sentences.** Upstream reports crashes in Alignment on M5 Macs with macOS 26.7.2 and 27.2.1 (FluidAudio #1172, #1201) and failures in PostAlbert from the second such sentence on, including on an M2 Pro (#1200, PR #1205). FluidAudio v0.18.5 fixes both. Cáptalo pins v0.18.3. Neither failure appeared on the Mac Studio or in the virtual machine, so the repair is not proven by a before and after test here. Build 8 runs both stages on `.cpuOnly`, the routing upstream found to work. A test checks that the engine is built with that routing, and another speaks two 48-token sentences three times.
+
+## Build 8 withdrawn, build 9 (22 December 2026)
+
+Build 8 (`0336637`) was notarized and installed on the Mac Studio, and never published. On its first reading in the final checks it gave a voice error and no sound, because a Bluetooth output had disconnected four hours earlier. Juan approved the fix and build 9. Cause, fix and limits are in [note D41](../plans/2026-11-15-captalo-core-reader-notes.md).
+
+After the output was changed and restored, build 8 passed the selection, reading, region, display, output-switch and offline checks on macOS 27.2.1. These included Rex, Word and a failed selection, which beta 2 had left unproven. The permission checks were left for build 9, which must repeat every check.

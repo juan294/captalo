@@ -6,13 +6,14 @@ All notable changes to Cáptalo are recorded here. The format follows [Keep a Ch
 
 ## [1.0.2] - 2026-12-22
 
-1.0.2 (build 8)
+1.0.2 (build 9)
 
-First production release. It is 1.0.2-beta.2 plus the fix below.
+First production release. It is 1.0.2-beta.2 plus the fixes below.
 
 ### Fixed
 
 - Two speech steps now run on the CPU only. On some Macs the earlier routing could crash Cáptalo, or stop its speech, on sentences of exactly 48 speech tokens (about one in twenty English sentences). The voice sounds the same.
+- Cáptalo no longer stays silent after an audio device disconnects. Previously, when a Bluetooth output disconnected, every later reading could fail with a voice error until the sound output changed again.
 
 ### Known issues
 
