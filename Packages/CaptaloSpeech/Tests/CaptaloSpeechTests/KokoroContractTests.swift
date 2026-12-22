@@ -1,4 +1,6 @@
 import CaptaloCore
+import CoreML
+import FluidAudio
 import Foundation
 import Testing
 @testable import CaptaloSpeech
@@ -67,6 +69,41 @@ import Testing
             #expect(audio.samples.count > audio.sampleRate / 2, "\(text)")
         }
         await synthesizer.stop()
+    }
+
+    /// 48 tokens (46 phonemes and two boundary tokens) is the default shape of
+    /// the Kokoro graphs. With the Neural Engine allowed, Core ML can trap in
+    /// Alignment, and can fail in PostAlbert from the second such call on.
+    @Test func repeatedSentencesOfFortyEightTokensAllYieldSpeech() async throws {
+        let (synthesizer, manifest, root) = try await engine()
+        defer { try? FileManager.default.removeItem(at: root) }
+        for round in 1...3 {
+            for text in ["Your next meeting is the design review at four.", "Lunch with Sam moves to three, so plan ahead."] {
+                let audio = try await synthesizer.synthesize(text, voice: manifest.voices[0], speed: 1)
+                #expect(audio.phonemeCount == 46, "\(text)")
+                #expect(audio.samples.count > audio.sampleRate * 2, "round \(round): \(text)")
+            }
+        }
+        await synthesizer.stop()
+    }
+}
+
+/// The routing the production engine is built with. Most Macs do not show the
+/// 48-token failures, so the contract test alone cannot prove the routing.
+@Suite struct KokoroRoutingTests {
+    @Test func theEngineKeepsTheFortyEightTokenStagesOnTheCPU() throws {
+        let manager = KokoroSynthesizer.makeManager(directory: FileManager.default.temporaryDirectory, voices: ["af_heart"])
+        let store = try #require(Mirror(reflecting: manager).children.first { $0.label == "store" }?.value)
+        let units = try #require(Mirror(reflecting: store).children.first { $0.label == "computeUnits" }?.value as? KokoroAneComputeUnits)
+        #expect(units.alignment == .cpuOnly)
+        #expect(units.postAlbert == .cpuOnly)
+        // Every other stage keeps FluidAudio's routing for this macOS version.
+        let standard = KokoroAneComputeUnits.default
+        #expect(units.albert == standard.albert)
+        #expect(units.prosody == standard.prosody)
+        #expect(units.noise == standard.noise)
+        #expect(units.vocoder == standard.vocoder)
+        #expect(units.tail == standard.tail)
     }
 }
 

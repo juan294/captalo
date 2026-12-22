@@ -60,8 +60,19 @@ public actor KokoroSynthesizer: Synthesizer {
         self.makeEngine = makeEngine
     }
 
+    /// The only place the app builds the FluidAudio engine. PostAlbert and
+    /// Alignment run on the CPU alone: with the Neural Engine allowed, Core ML
+    /// can fail or crash on chunks of exactly 48 tokens, the default shape of
+    /// both graphs (FluidAudio #1172, #1200, #1201; fixed there in v0.18.5).
+    static func makeManager(directory: URL, voices: [String]) -> KokoroAneManager {
+        var units = KokoroAneComputeUnits.default
+        units.postAlbert = .cpuOnly
+        units.alignment = .cpuOnly
+        return KokoroAneManager(defaultVoice: voices.first, directory: directory, computeUnits: units)
+    }
+
     private static func kokoroEngine(_ directory: URL, _ manifest: ModelManifest) async throws -> any KokoroEngine {
-        let manager = KokoroAneManager(defaultVoice: manifest.voices.first, directory: directory)
+        let manager = makeManager(directory: directory, voices: manifest.voices)
         try await manager.initialize(preloadVoices: Set(manifest.voices))
         return manager
     }
@@ -120,7 +131,7 @@ public actor KokoroSynthesizer: Synthesizer {
     /// voices need into `directory`, then synthesizes once per voice so that
     /// lazily converted voice packs and the lexicon are present.
     public static func fetchModels(into directory: URL, voices: [String]) async throws {
-        let manager = KokoroAneManager(defaultVoice: voices.first, directory: directory)
+        let manager = makeManager(directory: directory, voices: voices)
         try await manager.initialize(preloadVoices: Set(voices))
         for voice in voices {
             _ = try await manager.synthesizeDetailed(text: "Ready. Version 3 at example.com.", voice: voice)

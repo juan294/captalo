@@ -262,6 +262,12 @@ December 11 update: `make panel-render` renders the current menu-bar panel from 
 - Found: hosted CI run 44721202345 (`41cda5e`, Xcode 27.2) failed `completeness-test` with "device change: expected exactly one replayed (audible) unit" and "paced queue bound: maxQueuedSeconds 0 not in (0, 105.0]". The paced runs use `ProbeSink`, a simulated sink that plays at 20 times real time; no audio hardware is involved. The runner synthesized the long fixture in 134350 ms against 41227 ms on the owner's Mac, so the paced sink drained the queue before the next unit was ready: the queue never held a second buffer, and no unit was audible at the device change. A unit test with synthesis slower than the pace reproduced both failures.
 - Chose: a paced `ProbeSink` starts its clock once the audible buffer plus a full lookahead (`lookahead + 1`, capped by the unit count) is scheduled. If no new buffer arrives for 30 s (synthesis failed early), the held buffers play, so the reading ends with a voice error, not a hang (independent review finding). This is test-harness behavior, not an app fallback; the app's sink still plays at once. Regression evidence: `ProbeSinkTests` (slow synthesis, early failure, prefill cap), and `make verify` passes 15 of 15 locally.
 
+### D40. Two speech stages left the Neural Engine route (owner decision, 2026-12-22)
+
+- Found: FluidAudio v0.18.3 lets PostAlbert and Alignment use `.cpuAndNeuralEngine`. Upstream reports that Core ML crashes or fails there on chunks of exactly 48 tokens (#1172, #1200, #1201), fixed in v0.18.5.
+- Chose: keep the v0.18.3 pin and pass `.cpuOnly` for both stages in `KokoroSynthesizer.makeManager`. Juan approved Alignment; PostAlbert was added for the same defect and routing. Both stages already ran on the CPU on the Mac Studio, and their output is bit-identical.
+- Later: a FluidAudio update can remove the override once its presets carry the fix.
+
 ## Phase 1 handoff (2026-11-15)
 
 - Candidate: branch `feat/core-reader`, commits `a000427` (rename), `7f7737a` (cc-rpi v2.2.0), `6eb0b4a` (foundation), `556c148` (review repairs) and the simplify commit that carries this note. `make verify` (8 checks: whitespace, rpi-installation, core tests debug and release, unsigned Debug and Release builds, log-audit, script-test) passed on the simplify candidate; evidence in the worktree's ignored `.rpi/local/verification.json`.
