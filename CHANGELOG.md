@@ -6,9 +6,13 @@ All notable changes to Cáptalo are recorded here. The format follows [Keep a Ch
 
 ## [1.0.2] - 2026-12-22
 
-1.0.2 (build 7)
+1.0.2 (build 8)
 
-First production release. The app code is the same as 1.0.2-beta.2.
+First production release. It is 1.0.2-beta.2 plus the fix below.
+
+### Fixed
+
+- Two speech steps now run on the CPU only. On some Macs the earlier routing could crash Cáptalo, or stop its speech, on sentences of exactly 48 speech tokens (about one in twenty English sentences). The voice sounds the same.
 
 ### Known issues
 

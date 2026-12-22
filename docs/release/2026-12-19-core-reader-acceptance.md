@@ -54,6 +54,18 @@ These decisions cover the 1.0.2 production release. They do not approve its publ
 - **Reading order (S4, A9):** accepted. The [repair plan](../plans/2026-12-22-reader-known-issues.md) is approved for the next release. Label and value rows stay a known limit.
 - **Markdown triage script (S4, QA-L1):** tracked in `cc-rpi`, and left out of the app's release notes.
 
-**Listening (rows 4 and 21):** on 22 December Juan listened to build 6 and reported that it sounds fine. The report gave no detail for each voice, speed or output switch. Build 7 carries the same app code and voice files.
+**Listening (rows 4 and 21):** on 22 December Juan listened to build 6 and reported that it sounds fine. The report gave no detail for each voice, speed or output switch. Build 8 carries the same voice files, and its changed speech steps give bit-identical output on this Mac.
 
 The 1.0.2 release notes must list every accepted issue above except the Markdown script. The clean-install test must also time the first screen recognition, which took 60 to 72 seconds in one test process.
+
+## Build 7 withdrawn, build 8 (22 December 2026)
+
+Build 7 (`1688a8b`) was notarized and installed on the Mac Studio, and never published. Juan approved build 8 after the test below.
+
+**Clean install on macOS 26.6.2 (rows 16, 17 and 22), build 7, in a virtual machine with 8 GB.** The quarantined DMG passed Gatekeeper with the App Store and known developers setting. The app was dragged to Applications in Finder, opened after the standard download prompt, and showed Setup. After Accessibility was allowed, the panel showed Ready with no relaunch. A 144-character TextEdit selection was captured through Accessibility and the clipboard was kept. The OCR probe passed its five fixtures, and the first took at most 4 seconds.
+
+**Speech crashed there in two of two attempts,** in `libBNNS` under `BNNSGraphContextExecute_v2`. The virtual machine offers Core ML no Neural Engine and ran every speech stage on the CPU. Run alone, the last stage (`KokoroTail_v2`) crashed on one of two inputs. FluidAudio asks for the GPU for that stage on macOS 26. Beta 2 read aloud on a real Mac with macOS 26.7.2. This suggests a limit of the virtual machine, but speech in this candidate has not been tested on a real Mac with macOS 26.
+
+**Energy curve.** Given identical inputs, the Prosody stage in the virtual machine returned a different energy curve for one of eight real sentences. Pitch matched on all eight. Whether a real Mac does this is unknown.
+
+**48-token sentences.** Upstream reports crashes in Alignment on M5 Macs with macOS 26.7.2 and 27.2.1 (FluidAudio #1172, #1201) and failures in PostAlbert from the second such sentence on, including on an M2 Pro (#1200, PR #1205). FluidAudio v0.18.5 fixes both. Cáptalo pins v0.18.3. Neither failure appeared on the Mac Studio or in the virtual machine, so the repair is not proven by a before and after test here. Build 8 runs both stages on `.cpuOnly`, the routing upstream found to work. A test checks that the engine is built with that routing, and another speaks two 48-token sentences three times.
