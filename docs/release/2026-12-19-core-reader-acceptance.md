@@ -49,7 +49,9 @@ These decisions cover the 1.0.2 production release. They do not approve its publ
 
 - **Clipboard race (S3):** accepted, with the exception recorded in the [playbook](release-playbook.md#evidence-and-rollback).
 - **Read with nothing selected (S3, row 10):** accepted. A repair is planned for the next release.
-- **Memory (S4, A10):** measured. The disposition is open.
-- **Escape (S3, D25) and very large paragraphs (S3, D28):** open. Juan asked for recommendations.
-- **Reading order (S4, A9):** research done and a [repair plan](../plans/2026-12-22-reader-known-issues.md) drafted for approval. The disposition for 1.0.2 is open.
+- **Memory (S4, A10):** accepted. Speech memory levels off in the test. Check it on a Mac with 8 or 16 GB before the release.
+- **Escape (S3, D25) and very large paragraphs (S3, D28):** accepted. No repair is planned.
+- **Reading order (S4, A9):** accepted. The [repair plan](../plans/2026-12-22-reader-known-issues.md) is approved for the next release. Label and value rows stay a known limit.
 - **Markdown triage script (S4, QA-L1):** tracked in `cc-rpi`, and left out of the app's release notes.
+
+The 1.0.2 release notes must list every accepted issue above except the Markdown script. The clean-install test must also time the first screen recognition, which took 60 to 72 seconds in one test process.

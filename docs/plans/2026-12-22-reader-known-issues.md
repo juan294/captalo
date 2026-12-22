@@ -1,6 +1,6 @@
 # Repair the reader's known issues after 1.0.2
 
-**Status: draft for Juan's approval. Nothing here is implemented.** Evidence: [reader known issues](../research/2026-12-22-reader-known-issues.md). Baseline: `develop` at `c18732d`.
+**Status: approved by Juan on 2026-12-22. Implementation starts after 1.0.2 ships. Nothing here is implemented yet.** Evidence: [reader known issues](../research/2026-12-22-reader-known-issues.md). Baseline: `develop` at `c18732d`.
 
 ## Scope
 
@@ -37,7 +37,7 @@ Repair the four causes one at a time in `DocumentTranscript`. Do not replace the
 - Each repair needs a unit test from measured positions, both input orders, and the five existing `ocr-probe` fixtures unchanged.
 - Run the set on macOS 26 and 27, because Vision reports tables differently on each.
 
-**Label and value rows, and the invoice, stay a known limit.** They have the same geometry as two lists side by side. See decision 1.
+**Label and value rows, and the invoice, stay a known limit.** They have the same geometry as two lists side by side.
 
 ## Phase 3: Release speech memory when idle
 
@@ -70,7 +70,7 @@ Searched with `grep -rn "resolve(\|DocumentTranscript\|synthesizer\|\.prepare(" 
 - A wrong order in phase 2 is audible. The user selects one column or section.
 - A failed restart in phase 3 must never leave a silent app. It uses the existing voice error and **Reinstall voice**.
 
-## Decisions for Juan
+## Owner decisions (2026-12-22)
 
-1. **Short rows such as labels and values:** keep them as a known limit (recommended), or design a way to choose "read across" for one region.
-2. **Ten idle minutes** before unloading speech: accept or change.
+1. **Short rows such as labels and values** stay a known limit for now. A real repair needs a way to choose "read across" for one region.
+2. **Speech unloads after ten idle minutes.**
