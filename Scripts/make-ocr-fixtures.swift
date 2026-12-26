@@ -1,6 +1,6 @@
 // Renders the synthetic OCR fixtures from text written for this project
 // (plan phase 5): Fixtures/ocr-two-column.png, ocr-table.png, ocr-terms.png,
-// ocr-open-table.png and ocr-questions.png.
+// ocr-open-table.png and ocr-questions.png, plus the paired pages in ocr-layouts/.
 // Usage: xcrun swift Scripts/make-ocr-fixtures.swift <output directory>
 import CoreGraphics
 import CoreText
@@ -18,8 +18,8 @@ func canvas(_ width: Int, _ height: Int) -> CGContext {
     return context
 }
 
-func attributed(_ text: String, size: CGFloat, bold: Bool = false) -> NSAttributedString {
-    let font = CTFontCreateWithName((bold ? "Helvetica-Bold" : "Helvetica") as CFString, size, nil)
+func attributed(_ text: String, size: CGFloat, bold: Bool = false, family: String = "Helvetica") -> NSAttributedString {
+    let font = CTFontCreateWithName((bold ? family + "-Bold" : family) as CFString, size, nil)
     return NSAttributedString(string: text, attributes: [
         NSAttributedString.Key(kCTFontAttributeName as String): font,
         NSAttributedString.Key(kCTForegroundColorAttributeName as String): CGColor(red: 0, green: 0, blue: 0, alpha: 1),
@@ -27,11 +27,13 @@ func attributed(_ text: String, size: CGFloat, bold: Bool = false) -> NSAttribut
 }
 
 /// Draws wrapped text in `rect` (top-left y measured from the top of the image).
-func draw(_ text: String, in rect: CGRect, size: CGFloat, bold: Bool = false, context: CGContext, imageHeight: Int) {
+@discardableResult
+func draw(_ text: String, in rect: CGRect, size: CGFloat, bold: Bool = false, context: CGContext, imageHeight: Int, family: String = "Helvetica") -> CTFrame {
     let frameRect = CGRect(x: rect.minX, y: CGFloat(imageHeight) - rect.maxY, width: rect.width, height: rect.height)
-    let setter = CTFramesetterCreateWithAttributedString(attributed(text, size: size, bold: bold))
+    let setter = CTFramesetterCreateWithAttributedString(attributed(text, size: size, bold: bold, family: family))
     let frame = CTFramesetterCreateFrame(setter, CFRange(location: 0, length: 0), CGPath(rect: frameRect, transform: nil), nil)
     CTFrameDraw(frame, context)
+    return frame
 }
 
 func save(_ context: CGContext, _ name: String) {
@@ -158,3 +160,119 @@ do {
     }
     save(context, "ocr-questions.png")
 }
+
+// Marker words are unique per page. The intended order is in Fixtures/ocr-layouts/order.json.
+struct Label {
+    let text: String
+    let x, y, width, size: CGFloat
+    let bold: Bool
+
+    init(_ text: String, _ x: CGFloat, _ y: CGFloat, _ width: CGFloat, size: CGFloat = 26, bold: Bool = false) {
+        self.text = text
+        self.x = x
+        self.y = y
+        self.width = width
+        self.size = size
+        self.bold = bold
+    }
+}
+
+let names = ["Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot", "Golf", "Hotel", "India", "Juliet", "Kilo", "Lima"]
+let prose = [
+    "The market opens at six, an hour before the first ferry leaves the quay and the bakers arrive with their carts.",
+    "Marta has run the vegetable stall for nineteen years and keeps a small notebook in her apron pocket every day.",
+    "By noon the square is crowded, and the fishmonger tells the same joke to everyone who will stop and listen.",
+    "Two friends repair old radios on a bench covered with valves, screws and wire behind the busy market hall.",
+    "The last ferry leaves at six in the evening, and the captain still enjoys the slow turn into the harbour.",
+    "Rain is common in spring, so the stalls keep canvas covers folded under the counters until they are needed.",
+]
+
+func paragraph(_ i: Int) -> String { "\(names[i]). \(prose[i % prose.count])" }
+
+func title(_ text: String = "Notes from the harbour market") -> Label {
+    Label(text, 80, 50, 1540, size: 44, bold: true)
+}
+
+func columns(from: Int = 0, top: CGFloat, rows: Int, step: CGFloat, width: CGFloat, stride: CGFloat, count: Int) -> [Label] {
+    (0..<count).map { i in
+        Label(paragraph(from + i), 80 + CGFloat(i / rows) * stride, top + CGFloat(i % rows) * step, width)
+    }
+}
+
+func table(_ y: CGFloat, from: Int) -> [Label] {
+    (0..<3).flatMap { row -> [Label] in
+        let i = from + row * 2
+        let top = y + CGFloat(row) * 110
+        let detail = row == 0 ? "timetable" : "boats leave at six and return at noon with the mail on board"
+        return [Label("\(names[i]) route", 80, top, 260), Label("\(names[i + 1]) \(detail)", 400, top, 560)]
+    }
+}
+
+func layout(_ name: String, _ labels: [Label]) {
+    for variant in [false, true] {
+        let context = canvas(1700, 1100)
+        var occupied: [CGRect] = []
+        for label in labels {
+            let x = label.x + (variant ? (label.x < 850 ? -8 : 8) : 0)
+            let y = label.y * (variant ? 0.98 : 1)
+            let rect = CGRect(x: x, y: y, width: label.width, height: 400)
+            let frame = draw(label.text, in: rect, size: label.size - (variant ? 2 : 0), bold: label.bold,
+                             context: context, imageHeight: 1100, family: variant ? "Georgia" : "Helvetica")
+            precondition(CTFrameGetVisibleStringRange(frame).length == label.text.utf16.count, "\(name) clipped text")
+            let lines = CTFrameGetLines(frame) as! [CTLine]
+            var box = CGRect.null
+            var origins = [CGPoint](repeating: .zero, count: lines.count)
+            CTFrameGetLineOrigins(frame, CFRange(), &origins)
+            for (line, origin) in zip(lines, origins) {
+                var ascent: CGFloat = 0, descent: CGFloat = 0
+                let length = CTLineGetTypographicBounds(line, &ascent, &descent, nil)
+                let bounds = CGRect(x: x + origin.x, y: y + rect.height - origin.y - ascent, width: length, height: ascent + descent)
+                precondition(CGRect(x: 0, y: 0, width: 1700, height: 1100).contains(bounds), "\(name) outside page")
+                box = box.union(bounds)
+            }
+            precondition(!occupied.contains(where: { $0.intersects(box) }), "\(name) overlapping labels \(box)")
+            occupied.append(box)
+        }
+        let suffix = variant ? "-variant" : ""
+        save(context, "ocr-layouts/\(name)\(suffix).png")
+    }
+}
+
+try FileManager.default.createDirectory(at: output.appendingPathComponent("ocr-layouts"), withIntermediateDirectories: true)
+layout("three-columns", [title()] + columns(top: 180, rows: 2, step: 260, width: 460, stride: 530, count: 6))
+layout("banded-columns", [title()] + columns(top: 160, rows: 2, step: 170, width: 700, stride: 800, count: 4)
+    + [Label("Echo section about the evening crossing and the people who wait for it on the long stone quay by the harbour", 80, 540, 1540, size: 30, bold: true)]
+    + columns(from: 5, top: 640, rows: 2, step: 170, width: 700, stride: 800, count: 4))
+layout("short-mid-heading", columns(top: 80, rows: 2, step: 170, width: 700, stride: 800, count: 4)
+    + [Label("Echo evening crossing", 640, 480, 420, size: 34, bold: true)]
+    + columns(from: 5, top: 580, rows: 2, step: 170, width: 700, stride: 800, count: 4))
+layout("narrow-gutter", columns(top: 80, rows: 3, step: 200, width: 765, stride: 790, count: 6))
+layout("sidebar", ["Alpha overview", "Bravo tickets", "Charlie maps", "Delta contact"].enumerated().map {
+    Label($1, 60, 90 + CGFloat($0) * 80, 300)
+} + (4..<8).map { Label(paragraph($0), 460, 80 + CGFloat($0 - 4) * 170, 1100) })
+layout("two-lists", ["Alpha fruit", "Bravo apples", "Charlie pears", "Delta plums"].enumerated().map {
+    Label($1, 80, 90 + CGFloat($0) * 70, 500, bold: $0 == 0)
+} + ["Echo tools", "Foxtrot hammer", "Golf wrench", "Hotel pliers"].enumerated().map {
+    Label($1, 900, 90 + CGFloat($0) * 70, 500, bold: $0 == 0)
+})
+layout("key-value", [("Alpha name", "Bravo Marta Vidal"), ("Charlie stall", "Delta number 14"),
+                     ("Echo opened", "Foxtrot in 2007"), ("Golf phone", "Hotel 555 0142")].enumerated().flatMap {
+    [Label($1.0, 80, 90 + CGFloat($0) * 70, 400), Label($1.1, 520, 90 + CGFloat($0) * 70, 600)]
+})
+layout("two-tables", table(80, from: 0)
+    + [Label("The winter timetable is shorter and depends on the weather, so please check the notice board before you travel to the island.", 80, 440, 1540)]
+    + table(580, from: 6))
+layout("table-beside-prose", table(80, from: 0) + (6..<9).map { Label(paragraph($0), 1080, 80 + CGFloat($0 - 6) * 260, 540) })
+layout("invoice", [title("Invoice for the harbour market"),
+                   Label("Alpha billed to\nMarta Vidal\n14 Quay Street\nPort Town", 80, 160, 500),
+                   Label("Bravo shipped to\nHarbour Office\n2 Pier Road\nPort Town", 950, 160, 500)]
+    + ["Charlie item", "Delta price", "Echo rope", "Foxtrot 40 USD", "Golf paint", "Hotel 25 USD", "India total", "Juliet 65 USD"]
+        .enumerated().map { Label($1, 80 + CGFloat($0 % 2) * 870, 440 + CGFloat($0 / 2) * 70, 500) })
+layout("faq-rows", (0..<3).flatMap { row -> [Label] in
+    let top = 80 + CGFloat(row) * 260
+    return [Label("\(names[row * 2]) question. Where can I buy a ticket for the ferry when the kiosk by the quay is closed for the day?", 80, top, 640, bold: true),
+            Label("\(names[row * 2 + 1]) answer. \(prose[row]) Pay the crew in cash.", 860, top, 700)]
+})
+layout("header-footer", [Label("Alpha gazette", 80, 30, 300, size: 20), Label("Bravo page 7", 1450, 30, 200, size: 20)]
+    + columns(from: 2, top: 120, rows: 3, step: 200, width: 700, stride: 800, count: 5)
+    + [Label("Hotel printed in Port Town", 700, 1030, 400, size: 20)])

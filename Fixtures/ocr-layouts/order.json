@@ -1,0 +1,14 @@
+{
+  "three-columns": "ABCDEF",
+  "banded-columns": "ABCDEFGHI",
+  "short-mid-heading": "ABCDEFGHI",
+  "narrow-gutter": "ABCDEF",
+  "sidebar": "ABCDEFGH",
+  "two-lists": "ABCDEFGH",
+  "key-value": "ABCDEFGH",
+  "two-tables": "ABCDEFGHIJKL",
+  "table-beside-prose": "ABCDEFGHI",
+  "invoice": "ABCDEFGHIJ",
+  "faq-rows": "ABCDEF",
+  "header-footer": "ABCDEFGH"
+}
