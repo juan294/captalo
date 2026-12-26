@@ -149,7 +149,8 @@ public actor RequestCoordinator {
                 return .stopped
             }
             return await promote(.text(text), identity: identity, generation: token.inputGeneration)
-        case (.selection, .nothingSelected):
+        // A non-text Copy reaches this branch only after the clipboard was restored.
+        case (.selection, .nothingSelected), (.selection, .failed(.noText)):
             guard playing != nil else { return .unchanged }
             await stopPlaying()
             return .stopped

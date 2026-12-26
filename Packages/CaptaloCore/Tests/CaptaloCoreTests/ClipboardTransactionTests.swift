@@ -345,6 +345,19 @@ final class InstrumentedPasteboard: PasteboardAccess {
         #expect((board.pasteboardItems ?? []).isEmpty)
     }
 
+    @Test(arguments: [false, true])
+    func nonTextResultRequiresSuccessfulRestoration(failRestore: Bool) async {
+        let original = writeOriginal()
+        pasteboard.failWrites = failRestore
+        let result = await run(makeTransaction()) {
+            self.board.clearContents()
+            self.board.setData(Data([42]), forType: self.customType)
+        }
+        #expect(result == .failed(failRestore ? .restoreFailed : .noText))
+        #expect(pasteboard.stringReads == 1)
+        if !failRestore { expectRestored(original) }
+    }
+
     @Test func restoreFailureDoesNotSpeak() async {
         _ = writeOriginal()
         pasteboard.failWrites = true

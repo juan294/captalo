@@ -100,9 +100,14 @@ final class FakeFocus: FocusEnvironment, @unchecked Sendable {
         )
     }
 
-    func sourceAppCopies(_ text: String) {
-        board.clearContents()
-        board.setString(text, forType: .string)
+    /// The fake owns this callback. Retaining the suite here would prevent pasteboard teardown.
+    func copyAction(_ writes: String...) -> () -> Void {
+        { [board] in
+            for text in writes {
+                board.clearContents()
+                board.setString(text, forType: .string)
+            }
+        }
     }
 
     @Test func axTextWinsAndPasteboardUntouched() async {
@@ -141,10 +146,41 @@ final class FakeFocus: FocusEnvironment, @unchecked Sendable {
     @Test func unavailableUsesMenuCopyWhenPolicyAllows() async {
         ax.selectedText = .error
         menu.state = .enabled
-        menu.onPress = { self.sourceAppCopies("menu copied") }
+        menu.onPress = copyAction("menu copied")
         #expect(await coordinator().capture(token) == .text("menu copied", layer: .menuCopy))
         #expect(menu.presses == 1)
         #expect(keys.posts == 0)
+    }
+
+    @Test(arguments: [false, true])
+    func submittedNonTextCopyStopsOnlyActiveSpeech(playing: Bool) async {
+        board.clearContents()
+        board.setString("Original", forType: .string)
+        ax.selectedText = .error
+        menu.state = .enabled
+        menu.onPress = { [board] in
+            board.clearContents()
+            board.setData(Data([42]), forType: NSPasteboard.PasteboardType("com.example.binary"))
+        }
+        let capture = coordinator()
+        let log = EventLog()
+        let requests = makeCoordinator(log: log)
+        if playing { await requests.play(text: "Sample") }
+        await requests.submit(requests.reservePress(), kind: .selection, source: sourceA) { token in
+            let outcome = await capture.capture(token)
+            #expect(outcome == .failed(.noText))
+            return outcome
+        }
+        await requests.waitForIdle()
+        #expect(menu.presses == 1)
+        #expect(board.string(forType: .string) == "Original")
+        #expect(await requests.currentSession == nil)
+        #expect(log.events == (playing ? ["start 1:Sample", "stop 1:Sample"] : []))
+        await requests.submit(requests.reservePress(), kind: .selection, source: sourceA) { _ in
+            .text("Fresh", layer: .accessibility)
+        }
+        await requests.waitForIdle()
+        #expect(log.events.last == (playing ? "start 2:Fresh" : "start 1:Fresh"))
     }
 
     @Test func copyPolicyBlocksVSCodeWithUnsupported() async {
@@ -166,11 +202,11 @@ final class FakeFocus: FocusEnvironment, @unchecked Sendable {
 
     @Test func syntheticCopyOnlyWhenNoCopyItem() async {
         menu.state = .absent
-        keys.onPost = { self.sourceAppCopies("synthetic copied") }
+        keys.onPost = copyAction("synthetic copied")
         #expect(await coordinator().capture(token) == .text("synthetic copied", layer: .syntheticCopy))
         #expect(keys.posts == 1)
         menu.state = .enabled
-        menu.onPress = { self.sourceAppCopies("menu") }
+        menu.onPress = copyAction("menu")
         _ = await coordinator().capture(token)
         #expect(keys.posts == 1)
     }
@@ -191,7 +227,7 @@ final class FakeFocus: FocusEnvironment, @unchecked Sendable {
         let rex = rexToken()
         ax.selectedText = .value("")
         menu.state = .disabled
-        keys.onPost = { self.sourceAppCopies("terminal text") }
+        keys.onPost = copyAction("terminal text")
         #expect(await coordinator().capture(rex) == .text("terminal text", layer: .syntheticCopy))
         #expect(menu.presses == 0)
         #expect(keys.posts == 1)
@@ -211,7 +247,7 @@ final class FakeFocus: FocusEnvironment, @unchecked Sendable {
         let rex = rexToken()
         ax.selectedText = .error
         menu.state = .enabled
-        keys.onPost = { self.sourceAppCopies("terminal text") }
+        keys.onPost = copyAction("terminal text")
         #expect(await coordinator().capture(rex) == .text("terminal text", layer: .syntheticCopy))
         #expect(menu.presses == 0)
     }
@@ -221,10 +257,7 @@ final class FakeFocus: FocusEnvironment, @unchecked Sendable {
     @Test func hiddenSelectionOwnershipFailureStaysAFailure() async {
         let rex = rexToken()
         ax.selectedText = .value("")
-        keys.onPost = {
-            self.sourceAppCopies("first")
-            self.sourceAppCopies("second")
-        }
+        keys.onPost = copyAction("first", "second")
         #expect(await coordinator().capture(rex) == .failed(.ownershipUncertain))
     }
 
@@ -293,7 +326,7 @@ final class FakeFocus: FocusEnvironment, @unchecked Sendable {
         ax.range = .value(AXTextRange(location: 0, length: 12))
         ax.rangeString = .error
         menu.state = .enabled
-        menu.onPress = { self.sourceAppCopies("copied instead") }
+        menu.onPress = copyAction("copied instead")
         #expect(await coordinator().capture(token) == .text("copied instead", layer: .menuCopy))
     }
 

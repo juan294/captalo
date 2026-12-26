@@ -64,7 +64,7 @@ extension CaptureCoordinatorTests {
         let tree = FakeMenuTree.standard()
         // An unreadable item elsewhere does not hide a Copy item that was found.
         tree.children["file-menu"] = .error
-        tree.onPress = { self.sourceAppCopies("copied by menu") }
+        tree.onPress = copyAction("copied by menu")
         let finder = MenuCopyFinder(tree: tree)
         #expect(await coordinator(menu: finder).capture(token) == .text("copied by menu", layer: .menuCopy))
         #expect(tree.pressed == ["copy"])
@@ -76,7 +76,7 @@ extension CaptureCoordinatorTests {
         // equivalent are established absences, not unknowns.
         let tree = FakeMenuTree.standard(editItem: "paste", editKey: .value(FakeMenuTree.cmd("v")))
         tree.keys["undo"] = .unsupported
-        keys.onPost = { self.sourceAppCopies("copied by key") }
+        keys.onPost = copyAction("copied by key")
         let finder = MenuCopyFinder(tree: tree)
         #expect(finder.copyItemState(pid: sourceA.pid) == .absent)
         #expect(await coordinator(menu: finder).capture(token) == .text("copied by key", layer: .syntheticCopy))

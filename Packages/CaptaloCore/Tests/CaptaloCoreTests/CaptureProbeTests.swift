@@ -10,6 +10,8 @@ import Testing
         #expect(CaptureProbe.result(for: .nothingSelected, expected: expected) == .nothingSelected)
         #expect(CaptureProbe.result(for: .unsupported(.modifiersHeld), expected: expected) == .unsupported)
         #expect(CaptureProbe.result(for: .failed(.restoreFailed), expected: expected) == .fail)
+        #expect(CaptureProbe.result(for: .failed(.noText), expected: expected) == .fail)
+        #expect(PrivacyEvent.OutcomeKind(.failed(.noText)) == .failed)
     }
 
     @Test func clipboardIntactAllowsOnlyMarkers() {

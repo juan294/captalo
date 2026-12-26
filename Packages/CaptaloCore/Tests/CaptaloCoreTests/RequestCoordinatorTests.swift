@@ -70,7 +70,8 @@ import Testing
         _ = await coordinator.resolve(one, .text("keep", layer: .accessibility))
         let outcomes: [CaptureOutcome] = [
             .failed(.ownershipUncertain), .unsupported(.modifiersHeld), .permissionMissing, .cancelled,
-            .failed(.restoreFailed), .failed(.ocrTimedOut),
+            .failed(.restoreFailed), .failed(.ocrTimedOut), .failed(.sourceChanged), .failed(.notPreservable),
+            .failed(.noCopyResult), .failed(.menuUnreadable), .failed(.copyNotSent),
         ]
         for outcome in outcomes {
             let token = await coordinator.beginInput(kind: .selection, source: sourceA)
@@ -84,24 +85,45 @@ import Testing
 
     @Test(arguments: [false, true])
     func validReadAfterEmptyOrFailedInput(playing: Bool) async {
-        let cases: [(InputKind, CaptureOutcome)] = [
-            (.selection, .nothingSelected), (.selection, .failed(.noText)),
-            (.region, .nothingSelected), (.region, .failed(.ocrTimedOut)),
+        let cases: [(InputKind, CaptureOutcome, Bool)] = [
+            (.selection, .nothingSelected, true), (.selection, .failed(.noText), true),
+            (.selection, .failed(.noCopyResult), false), (.selection, .failed(.restoreFailed), false),
+            (.region, .nothingSelected, false), (.region, .failed(.noText), false),
+            (.region, .failed(.ocrTimedOut), false),
         ]
-        for (kind, outcome) in cases {
+        for (kind, outcome, stopsPlayback) in cases {
             let log = EventLog()
             let coordinator = makeCoordinator(log: log)
             if playing { await coordinator.play(text: "Previous") }
             let token = await coordinator.beginInput(kind: kind, source: sourceA)
-            let stops = playing && kind == .selection && outcome == .nothingSelected
+            let stops = playing && stopsPlayback
             let result = await coordinator.resolve(token, outcome)
             #expect(result == (stops ? .stopped : .unchanged))
             #expect((await coordinator.currentSession != nil) == (playing && !stops))
+            let started = playing ? ["start 1:Previous"] : []
+            #expect(log.events == started + (stops ? ["stop 1:Previous"] : []))
+            if stops { #expect(await !coordinator.sessionFinished(SessionToken(sessionGeneration: 1))) }
             let next = await coordinator.beginInput(kind: .selection, source: sourceA)
             let valid = await coordinator.resolve(next, .text("Fresh", layer: .accessibility))
             #expect(valid == .promoted(SessionToken(sessionGeneration: playing ? 2 : 1)))
             #expect(log.events == (playing ? ["start 1:Previous", "stop 1:Previous", "start 2:Fresh"] : ["start 1:Fresh"]))
         }
+    }
+
+    @Test func delayedNonTextCopyCannotStopNewPlayback() async {
+        let log = EventLog()
+        let coordinator = makeCoordinator(log: log)
+        let release = Gate()
+        await coordinator.submit(coordinator.reservePress(), kind: .selection, source: sourceA) { _ in
+            await release.wait()
+            return .failed(.noText)
+        }
+        let next = await coordinator.beginInput(kind: .selection, source: sourceB)
+        await coordinator.resolve(next, .text("Fresh", layer: .accessibility))
+        await release.open()
+        await coordinator.waitForIdle()
+        #expect(log.events == ["start 1:Fresh"])
+        #expect(await coordinator.currentSession == SessionToken(sessionGeneration: 1))
     }
 
     @Test func delayedOldResultIsDropped() async {
