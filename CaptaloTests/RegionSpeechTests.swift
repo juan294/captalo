@@ -1,6 +1,7 @@
 import CaptaloCore
 import CoreGraphics
 import Foundation
+import Synchronization
 import Testing
 @testable import Captalo
 
@@ -27,6 +28,12 @@ private actor RecordingSynthesizer: Synthesizer {
     }
 }
 
+private nonisolated struct FailingSynthesizer: Synthesizer {
+    func synthesize(_ text: String, voice: String, speed: Float) async throws -> SynthesizedAudio {
+        throw CocoaError(.fileReadUnknown)
+    }
+}
+
 private nonisolated struct SilentSink: AudioSink {
     func schedule(_ samples: [Float], sampleRate: Int, played: @escaping @Sendable () -> Void) -> Bool {
         played()
@@ -34,6 +41,101 @@ private nonisolated struct SilentSink: AudioSink {
     }
 
     func stop() {}
+}
+
+private nonisolated final class SharedSink: AudioSink {
+    let pending = Mutex<[@Sendable () -> Void]>([])
+
+    func schedule(_ samples: [Float], sampleRate: Int, played: @escaping @Sendable () -> Void) -> Bool {
+        pending.withLock { $0.append(played) }
+        return true
+    }
+
+    func stop() { pending.withLock { $0.removeAll() } }
+}
+
+private nonisolated struct HoldStop: PlaybackSession {
+    let handle: any PlaybackSession
+    let entered: AsyncStream<Void>.Continuation
+    let resume: AsyncStream<Void>
+
+    func start() async { await handle.start() }
+    func stop() async {
+        entered.finish()
+        for await _ in resume {}
+        await handle.stop()
+    }
+}
+
+@MainActor
+@Suite(.timeLimit(.minutes(1)))
+struct PlaybackOwnershipTests {
+    @Test func aLateDeviceReplayCannotTouchTheNextOutput() {
+        let sink = SharedSink()
+        let old = SessionOutput(sink)
+        old.end(replaced: false)
+        let next = SessionOutput(sink)
+        let accepted = next.schedule([0], sampleRate: 24_000, played: {})
+        #expect(accepted)
+        old.stop()
+        let stale = old.schedule([0], sampleRate: 24_000, played: {})
+        #expect(!stale)
+        #expect(sink.pending.withLock { $0.count } == 1)
+        next.end(replaced: true)
+        #expect(sink.pending.withLock { $0.isEmpty })
+    }
+
+    @Test func lateStopCannotSilenceTheReplacement() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let service = SpeechService(store: .init(root: root))
+        defer { try? FileManager.default.removeItem(at: root) }
+        let synth = RecordingSynthesizer()
+        let sink = SharedSink()
+        let entered = AsyncStream<Void>.makeStream()
+        let resume = AsyncStream<Void>.makeStream()
+        let coordinator = RequestCoordinator { _, content, _, finished in
+            let handle = service.makeSession(content: content, voice: "af_heart", speed: 1, synthesizer: synth,
+                                             sink: sink, finished: finished, onCompletion: { outcome in
+                                                 #expect(outcome == .finished)
+                                             })
+            if content == .text("First.") {
+                return HoldStop(handle: handle, entered: entered.continuation, resume: resume.stream)
+            }
+            return handle
+        }
+        await coordinator.play(text: "First.")
+        while sink.pending.withLock({ $0.isEmpty }) { try await Task.sleep(for: .milliseconds(5)) }
+        let replacing = Task { await coordinator.play(text: "Middle.") }
+        for await _ in entered.stream {}
+        await coordinator.play(text: "Last.")
+        while await synth.inputs.count < 2 || sink.pending.withLock({ $0.isEmpty }) { try await Task.sleep(for: .milliseconds(5)) }
+        resume.continuation.finish()
+        await replacing.value
+        #expect(await synth.inputs == ["First.", "Last."])
+        let buffers = sink.pending.withLock { $0 }
+        #expect(buffers.count == 1)
+        buffers.forEach { $0() }
+        if buffers.count == 1 {
+            while await coordinator.currentSession != nil { try await Task.sleep(for: .milliseconds(5)) }
+        }
+        await coordinator.shutdown()
+    }
+
+    @Test(arguments: [false, true])
+    func onlyAnAcceptedSessionReportsAVoiceError(accepted: Bool) async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let service = SpeechService(store: .init(root: root))
+        defer { try? FileManager.default.removeItem(at: root) }
+        let events = Mutex<[String]>([])
+        let handle = service.makeSession(content: .text("Old sample."), voice: "af_heart", speed: 1,
+                                         synthesizer: FailingSynthesizer(), sink: SilentSink(), finished: {
+                                             events.withLock { $0.append("checked") }
+                                             return accepted
+                                         }, onCompletion: { outcome in events.withLock { $0.append(outcome.rawValue) } })
+        await handle.reportOutcome()
+        #expect(events.withLock { $0 } == (accepted ? ["checked", "voiceError"] : ["checked"]))
+    }
+
 }
 
 @MainActor
@@ -44,9 +146,9 @@ struct RegionSpeechTests {
         let service = SpeechService(store: .init(root: root))
         defer { try? FileManager.default.removeItem(at: root) }
         let synth = RecordingSynthesizer()
-        let requests = RequestCoordinator { _, content, finished in
+        let requests = RequestCoordinator { _, content, _, finished in
             service.makeSession(content: content, voice: "af_heart", speed: 1, synthesizer: synth, sink: SilentSink(),
-                                finished: finished, voiceError: { Issue.record("Unexpected voice failure") })
+                                finished: finished, onCompletion: { outcome in #expect(outcome == .finished) })
         }
         let page = Page(items: items.reversed())
         let reader = RegionReader(capturer: page, recognizer: page, isCurrent: { requests.isCurrent($0) })

@@ -124,7 +124,7 @@ do {
 
 enum TokenMaker {
     static func make() async -> InputToken {
-        let coordinator = RequestCoordinator { _, _, _ in NoSession() }
+        let coordinator = RequestCoordinator { _, _, _, _ in NoSession() }
         return await coordinator.beginInput(kind: .region, source: InputSource(pid: 0, bundleID: nil, focusedElement: nil))
     }
 }

@@ -364,7 +364,7 @@ struct ReadingPlayback: PlaybackSession {
 
 @Suite struct RegionPendingTests {
     func readingCoordinator(units: Int, sink: FakeSink, events: Events) -> RequestCoordinator {
-        RequestCoordinator { _, _, _ in
+        RequestCoordinator { _, _, _, _ in
             ReadingPlayback(reading: ReadingSession(units: sentences(units), synthesizer: FakeSynthesizer(), sink: sink,
                                                     voice: "af_heart", speed: 1) { events.append($0) })
         }

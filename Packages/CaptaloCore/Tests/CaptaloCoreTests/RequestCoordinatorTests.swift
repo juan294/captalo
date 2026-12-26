@@ -154,7 +154,7 @@ import Testing
 
     @Test func sessionFinishCallbackEndsOnlyItsOwnSession() async {
         let finishers = FinisherBox()
-        let coordinator = RequestCoordinator { token, content, finished in
+        let coordinator = RequestCoordinator { token, content, _, finished in
             finishers.append(finished)
             return RecordingSession(name: "\(token.sessionGeneration):\(content.plainText)", log: EventLog())
         }
@@ -176,13 +176,68 @@ import Testing
         #expect(log.events == ["start 1:Sample.", "stop 1:Sample.", "start 2:Sample."])
     }
 
+    @Test func onlyTheLastSampleClickCanPlayOnce() async {
+        let log = EventLog()
+        let coordinator = makeCoordinator(log: log)
+        let pending = await coordinator.beginInput(kind: .selection, source: sourceA)
+        let heart = coordinator.sampleTicket()
+        let bella = coordinator.sampleTicket()
+        await coordinator.play(text: "Bella", ticket: bella)
+        await coordinator.play(text: "Heart", ticket: heart)
+        await coordinator.play(text: "Bella", ticket: bella)
+        #expect(coordinator.isCurrent(pending))
+        await coordinator.resolve(pending, .text("Read", layer: .accessibility))
+        #expect(log.events == ["start 1:Bella", "stop 1:Bella", "start 2:Read"])
+    }
+
+    @Test func lateSampleCannotReplaceEvenAFinishedRead() async throws {
+        let log = EventLog()
+        let coordinator = makeCoordinator(log: log)
+        let sample = coordinator.sampleTicket()
+        let read = await coordinator.beginInput(kind: .region, source: sourceA)
+        await coordinator.resolve(read, .document([.paragraph("Read")]))
+        let token = try #require(await coordinator.currentSession)
+        #expect(await coordinator.sessionFinished(token))
+        await coordinator.play(text: "Late", ticket: sample)
+        #expect(log.events == ["start 1:Read"])
+        #expect(await coordinator.currentSession == nil)
+    }
+
+    @Test func repairRejectsAHeldSampleWithoutCancellingCapture() async {
+        let log = EventLog()
+        let coordinator = makeCoordinator(log: log)
+        let read = await coordinator.beginInput(kind: .selection, source: sourceA)
+        let sample = coordinator.sampleTicket()
+        let stopping = coordinator.reserveSessionStop()
+        await coordinator.play(text: "Late", ticket: sample)
+        await coordinator.resolve(read, .text("Read", layer: .menuCopy))
+        await coordinator.stopSession(stopping)
+        #expect(log.events == ["start 1:Read"])
+    }
+
+    @Test func supersededGestureCannotCancelPlaybackOrANewerSample() async {
+        let log = EventLog()
+        let coordinator = makeCoordinator(log: log)
+        await coordinator.play(text: "Playing")
+        let old = await coordinator.beginInput(kind: .selection, source: sourceA)
+        // A new press lands after resolve begins but before identity comparison ends.
+        let pending = coordinator.reservePress()
+        let sample = coordinator.sampleTicket()
+        #expect(await coordinator.stopSelection(old) == .dropped)
+        #expect(log.events == ["start 1:Playing"])
+        await coordinator.play(text: "New", ticket: sample)
+        #expect(log.events == ["start 1:Playing", "stop 1:Playing", "start 2:New"])
+        await coordinator.submit(pending, kind: .selection, source: sourceA) { _ in .cancelled }
+        await coordinator.waitForIdle()
+    }
+
     @Test func manualStopStopsOnlyTheSession() async {
         let log = EventLog()
         let coordinator = makeCoordinator(log: log)
         let one = await coordinator.beginInput(kind: .selection, source: sourceA)
         _ = await coordinator.resolve(one, .text("one", layer: .accessibility))
         let pending = await coordinator.beginInput(kind: .selection, source: sourceA)
-        await coordinator.stopSession()
+        await coordinator.stopSession(coordinator.reserveSessionStop())
         #expect(await coordinator.currentSession == nil)
         #expect(coordinator.isCurrent(pending))
         #expect(log.events == ["start 1:one", "stop 1:one"])
@@ -259,7 +314,7 @@ import Testing
     @Test func interleavedPromotionsNeverStartAStaleHandle() async {
         let log = EventLog()
         let gate = Gate()
-        let coordinator = RequestCoordinator { token, content, _ in
+        let coordinator = RequestCoordinator { token, content, _, _ in
             GatedSession(name: "\(token.sessionGeneration):\(content.plainText)", log: log, stopGate: content == .text("old") ? gate : nil)
         }
         let first = await coordinator.beginInput(kind: .selection, source: sourceA)
@@ -277,10 +332,41 @@ import Testing
         #expect(await coordinator.currentSession == SessionToken(sessionGeneration: 3))
     }
 
+    @Test(arguments: [false, true])
+    func waitingReplacementCannotOutliveStopOrACompletedSuccessor(replace: Bool) async throws {
+        let log = EventLog()
+        let gate = Gate()
+        let coordinator = RequestCoordinator { _, content, _, _ in
+            GatedSession(name: content.plainText, log: log, stopGate: content == .text("A") ? gate : nil)
+        }
+        await coordinator.play(text: "A")
+        let replacing = Task { await coordinator.play(text: "B") }
+        await eventually { log.events.contains("stop A") }
+        let b = try #require(await coordinator.currentSession)
+        if replace {
+            await coordinator.play(text: "C")
+            let c = try #require(await coordinator.currentSession)
+            #expect(await coordinator.sessionFinished(c))
+            await gate.open()
+            await replacing.value
+            #expect(coordinator.latestSession == c)
+            #expect(log.events == ["start A", "stop A", "stop B", "start C"])
+        } else {
+            let stop = coordinator.reserveStop()
+            await gate.open()
+            await replacing.value
+            await coordinator.stopReading(stop)
+            #expect(coordinator.latestSession == nil)
+            #expect(log.events == ["start A", "stop A", "stop B"])
+        }
+        #expect(await coordinator.currentSession == nil)
+        #expect(await coordinator.sessionFinished(b) == false)
+    }
+
     @Test func closingDuringReplacementPreventsLateStart() async {
         let log = EventLog()
         let gate = Gate()
-        let coordinator = RequestCoordinator { _, content, _ in
+        let coordinator = RequestCoordinator { _, content, _, _ in
             GatedSession(name: content.plainText, log: log, stopGate: gate)
         }
         await coordinator.play(text: "First")

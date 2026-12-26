@@ -23,8 +23,15 @@ public actor RequestCoordinator {
     /// Builds a session for promoted text. `finished` reports the natural end
     /// of playback; it returns false (and does nothing) for a stale session.
     public typealias SessionFactory = @Sendable (
-        _ token: SessionToken, _ content: ReadingContent, _ finished: @escaping @Sendable () async -> Bool
+        _ token: SessionToken, _ content: ReadingContent, _ sample: ReadingPreferences?,
+        _ finished: @escaping @Sendable () async -> Bool
     ) -> any PlaybackSession
+
+    public struct SampleTicket: Sendable {
+        fileprivate let id: UInt64
+        fileprivate let inputGeneration: UInt64
+        fileprivate let preferences: ReadingPreferences?
+    }
 
     private struct Playing {
         let token: SessionToken
@@ -36,7 +43,20 @@ public actor RequestCoordinator {
     private let makeSession: SessionFactory
     /// The newest reserved press. Reserved synchronously when a shortcut
     /// fires, so the order of presses is the order of reservations.
-    private let presses = Mutex((latest: UInt64(0), lastStop: UInt64(0), closed: false))
+    private struct Reservations {
+        var latest: UInt64 = 0
+        var lastStop: UInt64 = 0
+        var closed = false
+        var sampleID: UInt64 = 0
+        var latestSession: SessionToken?
+
+        mutating func invalidatePlayback() {
+            sampleID += 1
+            latestSession = nil
+        }
+    }
+
+    private let presses = Mutex(Reservations())
     private var lastStopGeneration: UInt64 { presses.withLock { $0.lastStop } }
     private var sessionGeneration: UInt64 = 0
     /// Owned input tasks by generation; the current generation's task is the pending input.
@@ -68,6 +88,11 @@ public actor RequestCoordinator {
         playing?.token == token
     }
 
+    /// Unlike currentSession this survives natural completion, up to replacement or Stop.
+    public nonisolated var latestSession: SessionToken? {
+        presses.withLock { $0.closed ? nil : $0.latestSession }
+    }
+
     /// Takes the next place in press order. Call it synchronously when the
     /// shortcut fires, before any source lookup: it supersedes the pending
     /// input at once (`isCurrent` turns false for it).
@@ -83,13 +108,17 @@ public actor RequestCoordinator {
         presses.withLock {
             $0.latest += 1
             $0.lastStop = $0.latest
+            $0.invalidatePlayback()
             return PressTicket(inputGeneration: $0.latest)
         }
     }
 
     /// Samples share the current press order without superseding pending capture.
-    public nonisolated func sampleTicket() -> PressTicket {
-        PressTicket(inputGeneration: presses.withLock { $0.latest })
+    public nonisolated func sampleTicket(preferences: ReadingPreferences? = nil) -> SampleTicket {
+        presses.withLock {
+            $0.sampleID += 1
+            return SampleTicket(id: $0.sampleID, inputGeneration: $0.latest, preferences: preferences)
+        }
     }
 
     /// Starts a new pending input and cancels the older one. Never touches the session.
@@ -145,15 +174,12 @@ public actor RequestCoordinator {
         case let (.selection, .text(text, _)):
             let identity = ReadingIdentity(capturedText: text)
             if let playing, playing.inputGeneration >= lastStopGeneration, playing.identity == identity {
-                await stopPlaying()
-                return .stopped
+                return await stopSelection(token)
             }
             return await promote(.text(text), identity: identity, generation: token.inputGeneration)
         // A non-text Copy reaches this branch only after the clipboard was restored.
         case (.selection, .nothingSelected), (.selection, .failed(.noText)):
-            guard playing != nil else { return .unchanged }
-            await stopPlaying()
-            return .stopped
+            return await stopSelection(token)
         case let (.region, .document(blocks)):
             // Only a successful recognition replaces the reading; a region press never stops one.
             let content = ReadingContent.document(blocks)
@@ -163,21 +189,33 @@ public actor RequestCoordinator {
         }
     }
 
+    func stopSelection(_ input: InputToken) async -> Resolution {
+        guard let token = playing?.token else { return .unchanged }
+        // A newer press may have arrived while hashing the selection.
+        let accepted = presses.withLock { order in
+            guard !order.closed, order.latest == input.inputGeneration, order.latestSession == token else { return false }
+            order.invalidatePlayback()
+            return true
+        }
+        guard accepted else { return .dropped }
+        await stopPlaying()
+        return .stopped
+    }
+
     /// A playback callback. Returns false (and does nothing) for older sessions.
     @discardableResult
     public func sessionFinished(_ token: SessionToken) -> Bool {
         guard playing?.token == token else { return false }
         playing = nil
-        return true
+        return latestSession == token
     }
 
     /// Starts a reading of app-provided text (the voice sample). It is not a
     /// capture: it replaces any reading, is never a stop gesture, and leaves
     /// a pending input untouched.
-    public func play(text: String, ticket: PressTicket? = nil) async {
+    public func play(text: String, ticket: SampleTicket? = nil) async {
         let ticket = ticket ?? sampleTicket()
-        guard presses.withLock({ !$0.closed && ticket.inputGeneration >= $0.lastStop }) else { return }
-        _ = await promote(.text(text), identity: ReadingIdentity(capturedText: text), generation: ticket.inputGeneration)
+        _ = await promote(.text(text), identity: ReadingIdentity(capturedText: text), generation: ticket.inputGeneration, sample: ticket)
     }
 
     /// Cancel older capture without waiting for clipboard or OCR cleanup. A
@@ -189,8 +227,17 @@ public actor RequestCoordinator {
         }
     }
 
-    /// Voice repair stops only playback; its pending input is untouched.
-    public func stopSession() async {
+    /// Voice repair withdraws pending samples immediately, without cancelling capture.
+    public nonisolated func reserveSessionStop() -> SessionToken? {
+        presses.withLock {
+            let token = $0.latestSession
+            $0.invalidatePlayback()
+            return token
+        }
+    }
+
+    public func stopSession(_ token: SessionToken?) async {
+        guard let token, playing?.token == token else { return }
         await stopPlaying()
     }
 
@@ -210,17 +257,29 @@ public actor RequestCoordinator {
         }
     }
 
-    private func promote(_ content: ReadingContent, identity: ReadingIdentity, generation: UInt64) async -> Resolution {
-        sessionGeneration += 1
-        let token = SessionToken(sessionGeneration: sessionGeneration)
-        let handle = makeSession(token, content) { [weak self] in await self?.sessionFinished(token) ?? false }
+    private func promote(_ content: ReadingContent, identity: ReadingIdentity, generation: UInt64, sample: SampleTicket? = nil) async -> Resolution {
+        let token = SessionToken(sessionGeneration: sessionGeneration + 1)
+        // Consume a click and publish this promotion together. A sample reserved
+        // earlier cannot take over, even if this reading has already ended.
+        let accepted = presses.withLock { order in
+            guard !order.closed else { return false }
+            if let sample {
+                guard sample.id == order.sampleID else { return false }
+            } else if generation != order.latest { return false }
+            order.sampleID += 1
+            order.latestSession = token
+            return true
+        }
+        guard accepted else { return .dropped }
+        sessionGeneration = token.sessionGeneration
+        let handle = makeSession(token, content, sample?.preferences) { [weak self] in await self?.sessionFinished(token) ?? false }
         let new = Playing(token: token, inputGeneration: generation, identity: identity, handle: handle)
         let old = playing
         playing = new
         await old?.handle.stop()
         // A newer resolution may have replaced this session while the old one
         // stopped: never start a handle that is no longer current.
-        guard playing?.token == token, !isShutDown else { return .promoted(token) }
+        guard playing?.token == token, latestSession == token else { return .promoted(token) }
         await new.handle.start()
         if playing?.token != token { await new.handle.stop() }
         return .promoted(token)

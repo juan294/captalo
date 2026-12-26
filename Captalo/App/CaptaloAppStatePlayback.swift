@@ -30,7 +30,6 @@ extension CaptaloAppState {
     /// source at once; trust, capture and the stop gesture run in the coordinators.
     func speakSelection() {
         if !isCaptureProbeActive, !pressCanSpeak() { return }
-        if lastReadingError != nil { lastReadingError = nil }
         let capture = selectionCapture
         let accessibility = self.accessibility
         let requests = self.requests

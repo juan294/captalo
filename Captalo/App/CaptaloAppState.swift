@@ -35,7 +35,7 @@ final class CaptaloAppState: ObservableObject {
     @Published var screenRecordingGranted = CGPreflightScreenCaptureAccess()
     @Published var screenRecordingRequest: ScreenRecordingRequest
     @Published var ocrFailures = OcrFailureCounter()
-    /// "The last reading stopped because of a voice error." until the next reading.
+    /// Stays visible until a reading or voice repair succeeds.
     @Published var lastReadingError: String?
     @Published var accessibilityPermissionGranted: Bool
 
@@ -50,16 +50,16 @@ final class CaptaloAppState: ObservableObject {
     lazy var requests: RequestCoordinator = {
         #if DEBUG
         if isCaptureProbeActive {
-            return RequestCoordinator { _, _, finished in SilentTimedSession(finished: finished) }
+            return RequestCoordinator { _, _, _, finished in SilentTimedSession(finished: finished) }
         }
         #endif
         let speechService = speechService
         let settings = readingSettings
-        return RequestCoordinator { [weak self] _, content, finished in
-            let (voice, speed) = settings.current
+        return RequestCoordinator { [weak self] token, content, sample, finished in
+            let preferences = sample ?? settings.current
             return speechService.makeSession(
-                content: content, voice: voice, speed: speed, finished: finished,
-                voiceError: { [weak self] in Task { @MainActor in self?.reportVoiceError() } }
+                content: content, voice: preferences.voice, speed: preferences.speed, finished: finished,
+                onCompletion: { [weak self] outcome in self?.reportCompletion(outcome, for: token) }
             )
         }
     }()
@@ -107,7 +107,7 @@ final class CaptaloAppState: ObservableObject {
         let saved = ReadingPreferences.load(from: defaults, voices: speechService.voices)
         speed = saved.speed
         voice = saved.voice
-        readingSettings.set(voice: saved.voice, speed: saved.speed)
+        readingSettings.set(saved)
     }
 
     /// Opens the settings panel when required setup is missing (launch, a
@@ -117,17 +117,18 @@ final class CaptaloAppState: ObservableObject {
     }
 
     private func preferencesChanged() {
-        readingSettings.set(voice: voice, speed: speed)
-        ReadingPreferences(speed: speed, voice: voice).save(to: defaults)
+        let preferences = ReadingPreferences(speed: speed, voice: voice)
+        readingSettings.set(preferences)
+        preferences.save(to: defaults)
     }
 
 }
 
 /// The voice and speed a new reading uses. A change applies from the next reading.
 nonisolated final class ReadingSettings: Sendable {
-    private let state = Mutex<(voice: String, speed: Float)>((ReadingPreferences.defaultVoice, ReadingPreferences.defaultSpeed))
+    private let state = Mutex(ReadingPreferences(speed: ReadingPreferences.defaultSpeed, voice: ReadingPreferences.defaultVoice))
 
-    var current: (voice: String, speed: Float) { state.withLock { $0 } }
+    var current: ReadingPreferences { state.withLock { $0 } }
 
-    func set(voice: String, speed: Float) { state.withLock { $0 = (voice, speed) } }
+    func set(_ preferences: ReadingPreferences) { state.withLock { $0 = preferences } }
 }

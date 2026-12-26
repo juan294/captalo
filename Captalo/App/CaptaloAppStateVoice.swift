@@ -27,9 +27,10 @@ extension CaptaloAppState {
         voiceState = .checking
         let service = speechService
         let requests = self.requests
+        let stopping = requests.reserveSessionStop()
         Task {
-            await requests.stopSession()
-            if wasReading { reportVoiceError() }
+            await requests.stopSession(stopping)
+            if wasReading, requests.latestSession == nil { reportVoiceError() }
             apply(await service.reinstall())
         }
     }
@@ -41,8 +42,20 @@ extension CaptaloAppState {
             // Another Cáptalo owns the voice store; this instance exits and the first keeps running.
             terminate()
         case let .state(state):
+            if state == .ready, requests.latestSession == nil { lastReadingError = nil }
             voiceState = state
             requireSetup()
+        }
+    }
+
+    /// The main actor can receive an accepted result after a newer reading.
+    func reportCompletion(_ outcome: ReadingOutcome, for token: SessionToken) {
+        guard requests.latestSession == token else { return }
+        switch outcome {
+        case .voiceError: reportVoiceError()
+        case .finished:
+            if lastReadingError != nil { lastReadingError = nil }
+        case .stopped: break
         }
     }
 
@@ -52,16 +65,18 @@ extension CaptaloAppState {
         onSetupRequired?()
     }
 
-    func setVoice(_ name: String) {
-        guard speechService.voices.contains(name) else { return }
-        voice = name
+    @discardableResult
+    func setVoice(_ name: String) -> Bool {
+        guard speechService.voices.contains(name) else { return false }
+        if voice != name { voice = name }
+        return true
     }
 
     /// Reads a short sample in `name` as a normal reading (it replaces any reading).
     func playSample(_ name: String) {
-        setVoice(name)
+        guard voiceState == .ready, !requests.isShutDown, setVoice(name) else { return }
         let requests = self.requests
-        let ticket = requests.sampleTicket()
+        let ticket = requests.sampleTicket(preferences: readingSettings.current)
         let spokenName = name.replacingOccurrences(of: "_", with: " ")
         Task { await requests.play(text: "This is the \(spokenName) voice. Select text and press your shortcut to hear it.", ticket: ticket) }
     }

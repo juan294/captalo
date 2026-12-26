@@ -1,6 +1,7 @@
 import CaptaloCore
 import Combine
 import Foundation
+import Synchronization
 import Testing
 @testable import Captalo
 
@@ -52,7 +53,7 @@ struct CaptaloAppStateTests {
             try #require(try await preparedState() == .storageUnavailable)
             #expect(PanelModel.make(state.panelInput).voice.repairLabel == "Retry")
             let retry = state.panelActions.repairVoice
-            let requests = RequestCoordinator { _, _, finished in SilentTimedSession(finished: finished) }
+            let requests = RequestCoordinator { _, _, _, finished in SilentTimedSession(finished: finished) }
             state.requests = requests
             await requests.play(text: "Silent sample.")
             let session = try #require(await requests.currentSession)
@@ -79,9 +80,11 @@ struct CaptaloAppStateTests {
             state.voiceState = .damaged
             retry()
             #expect(state.voiceState == .damaged)
+            state.reportVoiceError()
             state.panelActions.repairVoice()
             try #require(try await preparedState() == .ready)
             #expect(await requests.currentSession == nil)
+            #expect(state.lastReadingError == nil)
         }
     }
 
@@ -265,6 +268,64 @@ struct CaptaloAppStateTests {
             let notice = try #require(state.regionFailureNotice)
             #expect(notice.contains("could not be recognized"))
             #expect(opens == 0)
+        }
+    }
+
+    @Test func sampleUsesTheNameVoiceAndSpeedAtClick() async throws {
+        try await withState { state in
+            let sample = Mutex<(text: String, preferences: ReadingPreferences?)?>(nil)
+            let requests = RequestCoordinator { _, content, settings, finished in
+                sample.withLock { $0 = (content.plainText, settings) }
+                return SilentTimedSession(finished: finished)
+            }
+            state.requests = requests
+            state.voiceState = .ready
+            state.setSpeed(0.85)
+            state.panelActions.playSample("af_bella")
+            state.setSpeed(1.35)
+            state.setVoice("af_heart")
+            while await requests.currentSession == nil { try await Task.sleep(for: .milliseconds(5)) }
+            await requests.shutdown()
+            let first = try #require(sample.withLock { $0 })
+            #expect(first.text == "This is the af bella voice. Select text and press your shortcut to hear it.")
+            #expect(first.preferences == ReadingPreferences(speed: 0.85, voice: "af_bella"))
+            #expect(state.voice == "af_heart")
+            #expect(state.speed == 1.35)
+        }
+    }
+
+    @Test func acceptedCompletionsCannotOverwriteNewerResults() async throws {
+        try await withState { state in
+            let requests = RequestCoordinator { _, _, _, finished in EmptySession(finished: finished) }
+            state.requests = requests
+            var opens = 0
+            state.onSetupRequired = { opens += 1 }
+            func complete() async throws -> SessionToken {
+                await requests.play(text: "Sample.")
+                while await requests.currentSession != nil { try await Task.sleep(for: .milliseconds(5)) }
+                return try #require(requests.latestSession)
+            }
+            let old = try await complete()
+            let success = try await complete()
+            state.reportCompletion(.finished, for: success)
+            state.reportCompletion(.voiceError, for: old)
+            #expect(state.lastReadingError == nil)
+            #expect(opens == 0)
+            let failure = try await complete()
+            state.reportCompletion(.voiceError, for: failure)
+            state.reportCompletion(.finished, for: success)
+            let empty = await requests.beginInput(kind: .selection, source: source)
+            await requests.resolve(empty, .nothingSelected)
+            #expect(state.lastReadingError != nil)
+            #expect(opens == 1)
+            state.reportCompletion(.finished, for: try await complete())
+            #expect(state.lastReadingError == nil)
+            let stopped = try await complete()
+            let stop = requests.reserveStop()
+            state.reportCompletion(.voiceError, for: stopped)
+            await requests.stopReading(stop)
+            #expect(state.lastReadingError == nil)
+            #expect(opens == 1)
         }
     }
 

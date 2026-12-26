@@ -49,40 +49,73 @@ nonisolated final class SpeechService: Sendable {
     func makeSession(
         content: ReadingContent, voice: String, speed: Float,
         finished: @escaping @Sendable () async -> Bool,
-        voiceError: @escaping @Sendable () -> Void
+        onCompletion: @escaping @MainActor @Sendable (ReadingOutcome) -> Void
     ) -> PlaybackSession {
         guard let synthesizer = setup?.synthesizer else { return EmptySession(finished: finished) }
         return makeSession(content: content, voice: voice, speed: speed, synthesizer: synthesizer, sink: sink,
-                           finished: finished, voiceError: voiceError)
+                           finished: finished, onCompletion: onCompletion)
     }
 
     func makeSession(
         content: ReadingContent, voice: String, speed: Float,
         synthesizer: any Synthesizer, sink: any AudioSink,
         finished: @escaping @Sendable () async -> Bool,
-        voiceError: @escaping @Sendable () -> Void
-    ) -> PlaybackSession {
+        onCompletion: @escaping @MainActor @Sendable (ReadingOutcome) -> Void
+    ) -> ReadingPlaybackSession {
         let log = ReadingLogRecorder()
+        let output = SessionOutput(sink)
         let reading = ReadingSession(
             units: { TextPreparer.units(for: content) },
-            synthesizer: synthesizer, sink: sink, voice: voice, speed: speed,
+            synthesizer: synthesizer, sink: output, voice: voice, speed: speed,
             onEvent: log.observe
         )
-        return ReadingPlaybackSession(reading: reading, log: log, current: current, finished: finished, voiceError: voiceError)
+        current.replace(with: reading, output: output)
+        return ReadingPlaybackSession(reading: reading, log: log, current: current, finished: finished, onCompletion: onCompletion)
     }
 
 }
 
+/// Each reading borrows the shared player until replacement or completion.
+/// Serialize withdrawal with scheduling, including device-change replays.
+nonisolated final class SessionOutput: AudioSink {
+    private let sink: Mutex<(any AudioSink)?>
+
+    init(_ sink: any AudioSink) { self.sink = Mutex(sink) }
+
+    func schedule(_ samples: [Float], sampleRate: Int, played: @escaping @Sendable () -> Void) -> Bool {
+        sink.withLock { $0?.schedule(samples, sampleRate: sampleRate, played: played) ?? false }
+    }
+
+    func stop() { sink.withLock { $0?.stop() } }
+
+    func end(replaced: Bool) {
+        sink.withLock {
+            if replaced { $0?.stop() }
+            $0 = nil
+        }
+    }
+}
+
 /// The reading that currently owns the sink (for device-change replay).
 nonisolated final class CurrentReading: Sendable {
-    private let slot = Mutex<ReadingSession?>(nil)
+    private let slot = Mutex<(reading: ReadingSession, output: SessionOutput)?>(nil)
 
-    var value: ReadingSession? { slot.withLock { $0 } }
+    var value: ReadingSession? { slot.withLock { $0?.reading } }
 
-    func set(_ reading: ReadingSession) { slot.withLock { $0 = reading } }
+    /// The coordinator creates sessions in promotion order, before any async stop.
+    func replace(with reading: ReadingSession, output: SessionOutput) {
+        let old = slot.withLock { current in
+            defer { current = (reading, output) }
+            return current?.output
+        }
+        // A player operation can synchronously ask for the current reading.
+        old?.end(replaced: true)
+    }
 
     func clear(_ reading: ReadingSession) {
-        slot.withLock { if $0 === reading { $0 = nil } }
+        guard let output = slot.withLock({ $0?.reading === reading ? $0?.output : nil }) else { return }
+        output.end(replaced: false)
+        slot.withLock { if $0?.reading === reading { $0 = nil } }
     }
 }
 
@@ -92,33 +125,28 @@ nonisolated final class ReadingPlaybackSession: PlaybackSession {
     private let log: ReadingLogRecorder
     private let current: CurrentReading
     private let finished: @Sendable () async -> Bool
-    private let voiceError: @Sendable () -> Void
+    private let onCompletion: @MainActor @Sendable (ReadingOutcome) -> Void
 
     init(reading: ReadingSession, log: ReadingLogRecorder, current: CurrentReading,
-         finished: @escaping @Sendable () async -> Bool, voiceError: @escaping @Sendable () -> Void) {
+         finished: @escaping @Sendable () async -> Bool, onCompletion: @escaping @MainActor @Sendable (ReadingOutcome) -> Void) {
         self.reading = reading
         self.log = log
         self.current = current
         self.finished = finished
-        self.voiceError = voiceError
+        self.onCompletion = onCompletion
     }
 
     func start() async {
-        current.set(reading)
         await reading.start()
-        let reading = self.reading
-        let current = self.current
-        let finished = self.finished
-        let voiceError = self.voiceError
-        let log = self.log
-        Task {
-            let outcome = await reading.outcome()
-            PrivacyLog.record(log.event(outcome: outcome))
-            current.clear(reading)
-            guard outcome != .stopped else { return }
-            if outcome == .voiceError { voiceError() }
-            _ = await finished()
-        }
+        Task { await reportOutcome() }
+    }
+
+    func reportOutcome() async {
+        let outcome = await reading.outcome()
+        PrivacyLog.record(log.event(outcome: outcome))
+        current.clear(reading)
+        guard outcome != .stopped, await finished() else { return }
+        await onCompletion(outcome)
     }
 
     func stop() async {
