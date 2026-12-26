@@ -52,6 +52,16 @@ nonisolated final class SpeechService: Sendable {
         voiceError: @escaping @Sendable () -> Void
     ) -> PlaybackSession {
         guard let synthesizer = setup?.synthesizer else { return EmptySession(finished: finished) }
+        return makeSession(content: content, voice: voice, speed: speed, synthesizer: synthesizer, sink: sink,
+                           finished: finished, voiceError: voiceError)
+    }
+
+    func makeSession(
+        content: ReadingContent, voice: String, speed: Float,
+        synthesizer: any Synthesizer, sink: any AudioSink,
+        finished: @escaping @Sendable () async -> Bool,
+        voiceError: @escaping @Sendable () -> Void
+    ) -> PlaybackSession {
         let log = ReadingLogRecorder()
         let reading = ReadingSession(
             units: { TextPreparer.units(for: content) },

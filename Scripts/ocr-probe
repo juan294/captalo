@@ -12,3 +12,4 @@ for fixture in ocr-two-column ocr-table ocr-terms ocr-open-table ocr-questions; 
   "$PROBE" "$ROOT/Fixtures/$fixture.png" "$ROOT/Fixtures/$fixture.json"
 done
 "$PROBE" --cancel "$ROOT/Fixtures/ocr-two-column.png"
+"$PROBE" --layouts "$ROOT/Fixtures/ocr-layouts"

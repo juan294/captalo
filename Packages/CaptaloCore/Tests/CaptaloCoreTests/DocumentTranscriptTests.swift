@@ -3,6 +3,143 @@ import Testing
 @testable import CaptaloCore
 
 @Suite struct DocumentTranscriptTests {
+    @Test func overlappingWideHeadingsEmitEachLabelOnce() {
+        let items = [paragraph("Title", 0.05, 0.04, 0.70, 0.07), paragraph("Page", 0.90, 0.07, 0.05, 0.02),
+                     paragraph("Subtitle", 0.05, 0.06, 0.70, 0.04)]
+        #expect(DocumentTranscript.blocks(items.reversed()) == [.paragraph("Title"), .paragraph("Page"), .paragraph("Subtitle")])
+    }
+
+    @Test func aPageNumberBesideATitleDoesNotJoinTheBodyColumns() {
+        let items = [
+            paragraph("Title", 0.05, 0.04, 0.70), paragraph("Page", 0.90, 0.04, 0.05),
+            paragraph("Left one", 0.05, 0.15), paragraph("Left two", 0.05, 0.30),
+            paragraph("Right one", 0.55, 0.15), paragraph("Right two", 0.55, 0.30),
+        ]
+        #expect(DocumentTranscript.blocks(items.reversed()) == [
+            .paragraph("Title"), .paragraph("Page"), .paragraph("Left one"), .paragraph("Left two"),
+            .paragraph("Right one"), .paragraph("Right two"),
+        ])
+    }
+
+    @Test func aGapInTheSidebarDoesNotSplitTheBody() {
+        let items = [paragraph("Map", 0.03, 0.08, 0.11), paragraph("Contact", 0.03, 0.45, 0.11),
+                     paragraph("First", 0.27, 0.07, 0.63), paragraph("Middle", 0.27, 0.25, 0.63),
+                     paragraph("Last", 0.27, 0.45, 0.63)]
+        #expect(DocumentTranscript.blocks(items.reversed()) == [
+            .paragraph("Map"), .paragraph("Contact"), .paragraph("First"), .paragraph("Middle"), .paragraph("Last"),
+        ])
+    }
+
+    @Test(arguments: ["", "  "])
+    func aMissingAnswerKeepsTheProseColumns(blank: String) {
+        let questions = [alpha, bravo, charlie].map { $0 + " Why?" }
+        let rows = [[questions[0], delta], [questions[1], echo], [questions[2], blank]]
+        let columns = (questions + [delta, echo]).map(Block.paragraph)
+        #expect(DocumentTranscript.blocks([table(rows)]) == columns)
+        var split = rows
+        split[1][0] = bravo
+        let box = CGRect(x: 0.11, y: 0.06, width: 0.80, height: 0.57)
+        let items = [TranscriptItem(.table(split), bounds: box),
+                     paragraph(bravo, 0.039, 0.304, 0.349, 0.062), paragraph("Why?", 0.041, 0.364, 0.036, 0.023)]
+        #expect(DocumentTranscript.blocks(items) == [questions[0], bravo, questions[2], delta, echo, "Why?"].map(Block.paragraph))
+    }
+
+    @Test func questionsNeedCompletePairsAndKeepTheirFinalWords() {
+        let partial = [alpha, bravo, delta].map { $0 + " Where should we" }
+        let answers = [bravo, delta, alpha]
+        let rows = zip(partial, answers).map { [$0 + " meet?", $1] }
+        let expected = rows.map(Block.tableRow)
+        #expect(DocumentTranscript.blocks([table(rows)]) == expected)
+
+        // Vision can report the last line outside the table and repeat the
+        // rest of that cell as a paragraph at its actual position.
+        let bounds = CGRect(x: 0.188, y: 0.064, width: 0.729, height: 0.583)
+        for split in [[0, 1, 2], [1]] {
+            var cells = rows
+            var parts: [TranscriptItem] = []
+            for index in split {
+                let top = 0.079 + CGFloat(index) * 0.235
+                cells[index][0] = partial[index]
+                parts.append(paragraph(partial[index], 0.045, top, 0.362, 0.054))
+                parts.append(paragraph("meet?", 0.046, top + 0.052, 0.039, 0.029))
+            }
+            parts.append(TranscriptItem(.table(cells), bounds: bounds))
+            #expect(DocumentTranscript.blocks(parts) == expected)
+            #expect(DocumentTranscript.blocks(parts.reversed()) == expected)
+        }
+
+        var prose = rows
+        prose[1][0] = bravo
+        #expect(DocumentTranscript.blocks([table(prose)]) == (prose.map { $0[0] } + answers).map(Block.paragraph))
+        let unrelated = paragraph("Where?", 0.02, 0.8, 0.1)
+        let statements = zip(partial, answers).map { [$0, $1] }
+        #expect(DocumentTranscript.blocks([TranscriptItem(.table(statements), bounds: bounds), unrelated])
+            == (partial + answers + ["Where?"]).map(Block.paragraph))
+    }
+
+    @Test(arguments: [0.029, 0.050], [-0.002, 0.002])
+    func adjacentProseDoesNotJoinTheTable(labelHeight: CGFloat, shift: CGFloat) {
+        let table = [
+            paragraph("Route", 0.045, 0.074, 0.083, 0.030), paragraph("Schedule", 0.234, 0.074, 0.111, 0.027),
+            paragraph("North", 0.046, 0.173, 0.090, 0.030), paragraph("Leaves the pier at noon.", 0.233, 0.173, 0.324, 0.059),
+            paragraph("South", 0.045, 0.274, 0.079, labelHeight), paragraph("Returns at six in the evening", 0.234, 0.274, 0.302, 0.029),
+        ]
+        let column = [
+            paragraph(alpha, 0.634, 0.071 + shift, 0.310, 0.090), paragraph(bravo, 0.634, 0.314, 0.314, 0.085),
+            paragraph(delta, 0.634, 0.546, 0.314, 0.081),
+        ]
+        let rows: [Block] = [.tableRow(["Route", "Schedule"]), .tableRow(["North", "Leaves the pier at noon."]),
+                             .tableRow(["South", "Returns at six in the evening"])]
+        let prose = [alpha, bravo, delta].map(Block.paragraph)
+        #expect(DocumentTranscript.blocks(table + column) == rows + prose)
+        let tail = paragraph("with the mail on board", 0.234, 0.299, 0.153, 0.032)
+        #expect(DocumentTranscript.blocks(([tail] + table + column).reversed()) == rows + [.paragraph("with the mail on board")] + prose)
+        #expect(DocumentTranscript.blocks(borderless().reversed()) == [
+            .tableRow(["Ferry", "Times", "Payment"]), .tableRow(["North", alpha, delta]), .tableRow(["South", bravo, echo]),
+        ])
+    }
+
+    @Test(arguments: [-0.004, 0.004])
+    func wideBodyStaysBesideSidebar(shift: CGFloat) {
+        let items = [
+            paragraph("Page title", 0.033, 0.005, 0.90, 0.035),
+            paragraph("Overview", 0.033, 0.082, 0.109, 0.031), paragraph("Tickets", 0.033, 0.154, 0.092, 0.031),
+            paragraph("Maps", 0.033, 0.226, 0.095, 0.031), paragraph("Contact", 0.033, 0.298, 0.096, 0.032),
+            paragraph("Body", 0.267, 0.064 + shift, 0.633, 0.081), paragraph("More", 0.267, 0.223, 0.639, 0.077),
+            paragraph("End", 0.269, 0.384, 0.616, 0.059),
+        ]
+        let expected = ["Page title", "Overview", "Tickets", "Maps", "Contact", "Body", "More", "End"].map(Block.paragraph)
+        #expect(DocumentTranscript.blocks(items) == expected)
+        #expect(DocumentTranscript.blocks(items.reversed()) == expected)
+    }
+
+    @Test(arguments: [-0.004, 0.004])
+    func crossingHeadingSeparatesBands(shift: CGFloat) {
+        let items = [
+            paragraph("A", 0.044, 0.079, 0.411), paragraph("B", 0.046, 0.229, 0.401),
+            paragraph("C", 0.515, 0.079, 0.411), paragraph("D", 0.516, 0.229, 0.409),
+            paragraph("Section", 0.377 + shift, 0.445, 0.220, 0.032),
+            paragraph("F", 0.046, 0.531, 0.409), paragraph("G", 0.045, 0.688, 0.400),
+            paragraph("H", 0.516, 0.530, 0.404), paragraph("I", 0.515, 0.684, 0.397),
+        ]
+        let expected = ["A", "B", "C", "D", "Section", "F", "G", "H", "I"].map(Block.paragraph)
+        #expect(DocumentTranscript.blocks(items) == expected)
+        #expect(DocumentTranscript.blocks(items.reversed()) == expected)
+    }
+
+    @Test(arguments: [-0.002, 0.002])
+    func outsidePageLabelsAndCrossingFooter(shift: CGFloat) {
+        let items = [
+            paragraph("Journal", 0.047, 0.031, 0.074, 0.018), paragraph("Page", 0.853, 0.031 + shift, 0.071, 0.019),
+            paragraph("C", 0.045, 0.115, 0.410), paragraph("D", 0.045, 0.294, 0.408), paragraph("E", 0.045, 0.479, 0.382),
+            paragraph("F", 0.516, 0.115, 0.410), paragraph("G", 0.514, 0.295, 0.401),
+            paragraph("Printed", 0.413 + shift, 0.939, 0.134, 0.018),
+        ]
+        let expected = ["Journal", "Page", "C", "D", "E", "F", "G", "Printed"].map(Block.paragraph)
+        #expect(DocumentTranscript.blocks(items) == expected)
+        #expect(DocumentTranscript.blocks(items.reversed()) == expected)
+    }
+
     func paragraph(_ text: String, _ x: CGFloat, _ y: CGFloat, _ w: CGFloat = 0.4, _ h: CGFloat = 0.05) -> TranscriptItem {
         TranscriptItem(.paragraph(text), bounds: CGRect(x: x, y: y, width: w, height: h))
     }

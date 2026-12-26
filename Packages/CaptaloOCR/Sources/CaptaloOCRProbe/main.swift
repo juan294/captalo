@@ -79,6 +79,10 @@ struct FixedCapturer: RegionCapturer {
 
 let arguments = Array(CommandLine.arguments.dropFirst())
 do {
+    if arguments.first == "--layouts", arguments.count == 2 {
+        try await checkLayouts(in: URL(fileURLWithPath: arguments[1]))
+        exit(0)
+    }
     if arguments.first == "--cancel", arguments.count == 2 {
         let image = try load(arguments[1])
         try await checkNativeCancellation(image)
@@ -99,7 +103,7 @@ do {
         print("cancel: outcome \(outcome == timedOutOutcome ? "timedOut" : "\(outcome)"), slot freed \(freedMs) ms after the timeout")
         exit(outcome == timedOutOutcome ? 0 : 1)
     }
-    guard arguments.count == 2 else { fail("usage: captalo-ocr-probe <fixture.png> <expected.json> | --cancel <fixture.png>") }
+    guard arguments.count == 2 else { fail("usage: captalo-ocr-probe <fixture.png> <expected.json> | --cancel <fixture.png> | --layouts <directory>") }
     let image = try load(arguments[0])
     let expected = try JSONDecoder().decode(Expected.self, from: Data(contentsOf: URL(fileURLWithPath: arguments[1])))
     let started = ContinuousClock.now

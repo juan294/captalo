@@ -56,6 +56,10 @@ public enum DocumentTranscript {
             let repeated = structures.contains { contained(item.bounds, in: $0.bounds) || repeats(text, item.bounds, of: $0) }
             return repeated ? nil : item
         }
+        if structures.count == 1, items.count > 1,
+           let table = joiningQuestionEndings(structures[0], in: items, paragraphs: paragraphs) {
+            return [table]
+        }
         guard let (grid, others) = grid(in: items) else { return banded(items) }
         func isBeside(_ item: TranscriptItem) -> Bool {
             item.bounds.minY < grid.bounds.maxY && item.bounds.maxY > grid.bounds.minY
@@ -64,12 +68,34 @@ public enum DocumentTranscript {
         let away = others.filter { !isBeside($0) }
         // A grid that spans more than one column splits the page as a wide item does, and the text
         // beside it keeps its column. Any other grid is one more item of its column.
-        let spanned = columns(away.filter { $0.bounds.width < fullWidth }).filter { column in
+        let neighbors = away.filter { $0.bounds.width < fullWidth }.sorted { $0.bounds.minX < $1.bounds.minX }
+        let spanned = columns(leftToRight: neighbors).filter { column in
             column.contains { $0.bounds.minX < grid.bounds.maxX && $0.bounds.maxX > grid.bounds.minX }
         }
         guard spanned.count > 1 else { return banded(others + [grid], neverWide: grid) }
         return banded(away.filter { $0.bounds.midY < grid.bounds.minY }) + banded(beside + [grid], neverWide: grid)
             + banded(away.filter { $0.bounds.midY >= grid.bounds.minY })
+    }
+
+    /// Sometimes the last line of a question falls outside Vision's table.
+    /// Join it only when the repeated cell text locates the line immediately
+    /// above it, and every remaining paragraph completes a question in order.
+    private static func joiningQuestionEndings(_ table: TranscriptItem, in items: [TranscriptItem], paragraphs: [TranscriptItem]) -> TranscriptItem? {
+        guard case var .table(rows) = table.content, rows.count >= gridRows,
+              rows.allSatisfy({ hasAnswer($0) && wordCount($0[0]) >= proseWords }) else { return nil }
+        var endings = items.filter { $0 != table }.sorted { $0.bounds.minY < $1.bounds.minY }[...]
+        for i in rows.indices where !rows[i][0].hasSuffix("?") {
+            guard let end = endings.popFirst(), case let .paragraph(text) = end.content,
+                  text.hasSuffix("?"), wordCount(text) <= labelWords,
+                  paragraphs.contains(where: {
+                      abs($0.bounds.minX - end.bounds.minX) <= columnAlignment &&
+                          abs($0.bounds.maxY - end.bounds.minY) < end.bounds.height / 2 &&
+                          $0.content == .paragraph(rows[i][0])
+                  }) else { return nil }
+            rows[i][0] += " " + text
+        }
+        guard endings.isEmpty else { return nil }
+        return TranscriptItem(.table(rows), bounds: table.bounds)
     }
 
     /// Vision can merge columns in a heading and put all data rows in one row. The individual
@@ -108,37 +134,87 @@ public enum DocumentTranscript {
     }
 
     static func banded(_ items: [TranscriptItem], neverWide: TranscriptItem? = nil) -> [TranscriptItem] {
-        func isWide(_ item: TranscriptItem) -> Bool { item.bounds.width >= fullWidth && item != neverWide }
-        let wide = items.filter(isWide).sorted { $0.bounds.minY < $1.bounds.minY }
+        let sorted = items.sorted { $0.bounds.minX < $1.bounds.minX }
+        let wide = sorted.filter { $0.bounds.width >= fullWidth && $0 != neverWide }
+        var narrow = sorted.filter { $0.bounds.width < fullWidth || $0 == neverWide }
+        // A sidebar spans the gaps between its entries. A single page number
+        // beside a heading does not make an independent column.
+        let sidebars: [CGRect] = wide.isEmpty ? [] : columns(leftToRight: narrow).filter { $0.count > 1 }.map { group in
+            group.reduce(CGRect.null) { $0.union($1.bounds) }
+        }
+        var dividers: [TranscriptItem] = []
+        for item in wide {
+            let rect = item.bounds
+            if case .paragraph = item.content, sidebars.contains(where: { other in
+                (other.maxX <= rect.minX || other.minX >= rect.maxX) && other.minY < rect.maxY && other.maxY > rect.minY
+            }) {
+                narrow.append(item)
+            } else {
+                dividers.append(item)
+            }
+        }
+        if dividers.count != wide.count { narrow.sort { $0.bounds.minX < $1.bounds.minX } }
+        // A short centred heading or footer can be the only item joining two
+        // columns. Compare the extents on either side without the item itself.
+        var leftEdge = -CGFloat.infinity
+        var body: [TranscriptItem] = []
+        for (index, item) in narrow.enumerated() {
+            let rect = item.bounds
+            let nextX = index + 1 < narrow.count ? narrow[index + 1].bounds.minX : .infinity
+            if case .paragraph = item.content, rect.minX < leftEdge, leftEdge < nextX, rect.maxX > nextX,
+               !narrow.contains(where: { $0.bounds != rect && $0.bounds.minY < rect.maxY && $0.bounds.maxY > rect.minY }) {
+                dividers.append(item)
+            } else {
+                leftEdge = max(leftEdge, rect.maxX)
+                body.append(item)
+            }
+        }
         var result: [TranscriptItem] = []
         var bandTop: CGFloat = -.infinity
-        for divider in wide + [nil] {
+        for divider in dividers.sorted(by: { $0.bounds.minY < $1.bounds.minY }) + [nil] {
             let bandBottom = divider?.bounds.minY ?? .infinity
-            let band = items.filter { !isWide($0) && $0.bounds.midY >= bandTop && $0.bounds.midY < bandBottom }
-            result += columns(band).flatMap { $0.sorted { $0.bounds.minY < $1.bounds.minY } }
+            let band = body.filter { $0.bounds.midY >= bandTop && $0.bounds.midY < bandBottom }
+            result += readColumns(band)
             if let divider {
                 result.append(divider)
-                // Bands partition the page: narrow items beside a divider read after it.
-                bandTop = divider.bounds.minY
+                bandTop = max(bandTop, bandBottom)
+                if case .paragraph = divider.content {
+                    // A standalone label on the same line belongs with the heading.
+                    let labels = body.filter { $0.bounds.midY >= bandTop && $0.bounds.midY < divider.bounds.maxY }
+                    result += labels
+                    bandTop = max(bandTop, divider.bounds.maxY)
+                }
             }
         }
         return result
     }
 
-    /// Groups items whose horizontal extents overlap, ordered left to right.
-    static func columns(_ items: [TranscriptItem]) -> [[TranscriptItem]] {
-        var groups: [(range: ClosedRange<CGFloat>, items: [TranscriptItem])] = []
-        for item in items.sorted(by: { $0.bounds.minX < $1.bounds.minX }) {
-            let range = item.bounds.minX...item.bounds.maxX
-            if let index = groups.firstIndex(where: { $0.range.overlaps(range) }) {
-                let merged = min(groups[index].range.lowerBound, range.lowerBound)...max(groups[index].range.upperBound, range.upperBound)
-                groups[index].range = merged
-                groups[index].items.append(item)
-            } else {
-                groups.append((range, [item]))
+    private static func readColumns(_ band: [TranscriptItem]) -> [TranscriptItem] {
+        let groups = columns(leftToRight: band).map { $0.sorted { $0.bounds.minY < $1.bounds.minY } }
+        // A page label at the outside right margin belongs beside its left
+        // counterpart. Left-aligned column headings stay with their own text.
+        if groups.count == 2, groups[0].count > 1, groups[1].count > 1 {
+            let left = groups[0][0].bounds, right = groups[1][0].bounds
+            let first = groups[0][1].bounds, second = groups[1][1].bounds
+            if abs(left.midY - right.midY) < min(left.height, right.height) / 2,
+               left.width < first.width, abs(left.minX - first.minX) <= columnAlignment,
+               right.minX > second.minX + columnAlignment, abs(right.maxX - second.maxX) <= columnAlignment {
+                return [groups[0][0], groups[1][0]] + groups.flatMap { $0.dropFirst() }
             }
         }
-        return groups.sorted { $0.range.lowerBound < $1.range.lowerBound }.map(\.items)
+        return groups.flatMap { $0 }
+    }
+
+    /// With increasing left edges, only the last column can overlap the next item.
+    private static func columns(leftToRight items: [TranscriptItem]) -> [[TranscriptItem]] {
+        var groups: [[TranscriptItem]] = []
+        var right = -CGFloat.infinity
+        for item in items {
+            if groups.isEmpty || item.bounds.minX > right { groups.append([]) }
+            groups[groups.count - 1].append(item)
+            right = max(right, item.bounds.maxX)
+        }
+        return groups
     }
 
     /// Vision on macOS 26 does not report a borderless table whose cells are sentences. Short labels
@@ -159,18 +235,37 @@ public enum DocumentTranscript {
             let column = labels[next..<end]
             next = end
             guard column.count >= gridRows else { continue }
-            let rows = column.map { [$0] + $0.cellsBeside(byTop) }
+            var rows = column.map { [$0] + $0.cellsBeside(byTop) }
                 .filter { $0.count > 1 }
                 .sorted { $0[0].bounds.minY < $1[0].bounds.minY }
-            let used = rows.flatMap { $0.map(\.index) }
-            guard rows.count >= gridRows, Set(used).count == used.count,
+            guard rows.count >= gridRows, let width = rows.lazy.map(\.count).min(),
+                  let finalLabel = rows.last?.first?.bounds else { continue }
+            // Prose beside the table can coincide with one row. Require a
+            // separate column of prose before excluding that extra cell.
+            if !requireSeparateCells, let i = rows.firstIndex(where: { $0.count > width }),
+               let extra = rows[i].last, extra.words >= proseWords,
+               cells.contains(where: {
+                   $0.words >= proseWords && $0.bounds.minY > finalLabel.midY
+                       && abs($0.bounds.minX - extra.bounds.minX) <= columnAlignment
+               }) {
+                rows[i].removeLast()
+            }
+            let taken = Set(rows.joined().map(\.index))
+            guard taken.count == rows.count * width,
                   rows.allSatisfy({ aligned($0, with: rows[0]) }),
                   rows.dropFirst().allSatisfy({ $0.contains { $0.words > labelWords } }) else { continue }
             if requireSeparateCells && !separateCells(rows) { continue }
             let area = rows.joined().reduce(rows[0][0].bounds) { $0.union($1.bounds) }
-            let taken = Set(used)
             let others = items.enumerated().filter { !taken.contains($0.offset) }.map(\.element)
-            guard !others.contains(where: { area.intersects($0.bounds) }) else { continue }
+            // Vision can split the last line off just below the final cell,
+            // with a small overlap. Keep that paragraph after the table.
+            guard let last = rows.last?.last?.bounds else { continue }
+            guard !others.contains(where: { item in
+                guard area.intersects(item.bounds) else { return false }
+                if case .paragraph = item.content, item.bounds.midY > last.maxY,
+                   abs(item.bounds.minX - last.minX) <= columnAlignment { return false }
+                return true
+            }) else { continue }
             return (TranscriptItem(.table(rows.map { $0.map(\.text) }), bounds: area), others)
         }
         return nil
@@ -214,10 +309,18 @@ public enum DocumentTranscript {
         row.count == first.count && zip(row, first).allSatisfy { abs($0.bounds.minX - $1.bounds.minX) <= columnAlignment }
     }
 
+    private static func hasAnswer(_ row: [String]) -> Bool {
+        guard row.count == 2, let last = row[1].last(where: { !$0.isWhitespace }) else { return false }
+        return last != "?"
+    }
+
     /// The paragraphs of a page that Vision reported as a table (aligned prose in columns, macOS 26),
     /// column by column. Nil for a table: it has a header row, or a column that is not prose.
     static func pageColumns(_ rows: [[String]]) -> [String]? {
         guard let width = rows.first?.count, width > 1, rows.allSatisfy({ $0.count == width }) else { return nil }
+        if rows.count >= gridRows, rows.allSatisfy({ $0[0].hasSuffix("?") && hasAnswer($0) }) {
+            return nil
+        }
         guard rows[0].contains(where: { wordCount($0) >= headerWords }) else { return nil }
         let columns = (0..<width).map { column in rows.map { $0[column] }.filter { wordCount($0) > 0 } }
         // Prose has at most one short paragraph (a subheading, a last line) in three.
