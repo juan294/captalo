@@ -162,7 +162,7 @@ import Testing
         let pending = await coordinator.beginInput(kind: .selection, source: sourceA)
         await coordinator.stopSession()
         #expect(await coordinator.currentSession == nil)
-        #expect(await coordinator.isCurrent(pending))
+        #expect(coordinator.isCurrent(pending))
         #expect(log.events == ["start 1:one", "stop 1:one"])
     }
 
@@ -255,7 +255,25 @@ import Testing
         #expect(await coordinator.currentSession == SessionToken(sessionGeneration: 3))
     }
 
-    @Test func quitLetsOpenCleanupFinish() async {
+    @Test func closingDuringReplacementPreventsLateStart() async {
+        let log = EventLog()
+        let gate = Gate()
+        let coordinator = RequestCoordinator { _, content, _ in
+            GatedSession(name: content.plainText, log: log, stopGate: gate)
+        }
+        await coordinator.play(text: "First")
+        let replacing = Task { await coordinator.play(text: "Later") }
+        await eventually { log.events.contains("stop First") }
+        coordinator.closeAdmission()
+        await gate.open()
+        await replacing.value
+        await coordinator.shutdown()
+        #expect(!log.events.contains("start Later"))
+        #expect(await coordinator.currentSession == nil)
+    }
+
+    @Test(arguments: [false, true])
+    func quitLetsOpenCleanupFinish(closeFirst: Bool) async {
         let log = EventLog()
         let coordinator = makeCoordinator(log: log)
         let playing = await coordinator.beginInput(kind: .selection, source: sourceA)
@@ -272,9 +290,19 @@ import Testing
             return .text("copied", layer: .menuCopy)
         }
         await copySent.wait()
+        if closeFirst {
+            coordinator.closeAdmission()
+            let ticket = coordinator.reservePress()
+            let late = await coordinator.submit(ticket, kind: .region, source: sourceA) { _ in
+                Issue.record("Capture admitted after Quit")
+                return .cancelled
+            }
+            #expect(late == nil)
+            await coordinator.play(text: "Late sample")
+        }
         let shutdown = Task { await coordinator.shutdown() }
-        try? await Task.sleep(for: .milliseconds(20))
-        #expect(!log.events.contains("cleanup done"))
+        await eventually { coordinator.isShutDown }
+        #expect(log.events == ["start 1:playing"])
         await release.open()
         await shutdown.value
         // Cleanup finished before shutdown returned; the copied text was discarded; the session stopped.
@@ -324,7 +352,7 @@ import Testing
         #expect(tokenA == nil)
         #expect(log.events == ["capture B", "start 1:B"])
         #expect(await coordinator.currentSession == SessionToken(sessionGeneration: 1))
-        if let tokenB { #expect(await coordinator.isCurrent(tokenB)) } else { Issue.record("press B was rejected") }
+        if let tokenB { #expect(coordinator.isCurrent(tokenB)) } else { Issue.record("press B was rejected") }
     }
 
     /// Two presses on the playing text: the newer one stops the reading, and
@@ -353,7 +381,7 @@ import Testing
             await gate.wait(); return .text("old", layer: .accessibility)
         }
         _ = coordinator.reservePress()
-        if let pending { #expect(await coordinator.isCurrent(pending) == false) } else { Issue.record("first press was rejected") }
+        if let pending { #expect(coordinator.isCurrent(pending) == false) } else { Issue.record("first press was rejected") }
         await gate.open()
         await coordinator.waitForIdle()
         #expect(log.events.isEmpty)

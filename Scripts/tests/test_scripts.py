@@ -466,7 +466,7 @@ class PanelRenderCheckTests(unittest.TestCase):
         return b"\x89PNG\r\n\x1a\n" + (13).to_bytes(4, "big") + b"IHDR" + width.to_bytes(4, "big") + height.to_bytes(4, "big")
 
     def render(self, directory):
-        fixtures = ("read-ready", "read-preparing", "voice-ready", "voice-storage", "setup-all-set",
+        fixtures = ("read-ready", "read-preparing", "read-region-timeout", "voice-ready", "voice-storage", "setup-all-set",
                     "setup-permission-missing", "read-shortcut-unset", "read-all-notices",
                     "voice-damaged", "setup-recording-requested")
         for name in fixtures:
@@ -482,7 +482,7 @@ class PanelRenderCheckTests(unittest.TestCase):
             self.render(directory)
             result = self.run_script(directory)
             self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertIn("20 images at 880x1080", result.stdout)
+            self.assertIn("22 images at 880x1080", result.stdout)
 
     def test_missing_image_fails_and_is_named(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -222,11 +222,13 @@ import Testing
 
     @Test func noticesSurfaceOnRead() {
         let model = model {
+            $0.shortcutRejection = "Already in use."
             $0.voiceError = "The last reading stopped because of a voice error."
-            $0.regionNotice = "Recent region readings timed out."
+            $0.regionNotice = "A recent region took too long. Wait a moment, then draw it again."
         }
+        #expect(model.read.shortcutNotice == "Already in use.")
         #expect(model.read.voiceError == "The last reading stopped because of a voice error.")
-        #expect(model.read.regionNotice == "Recent region readings timed out.")
+        #expect(model.read.regionNotice == "A recent region took too long. Wait a moment, then draw it again.")
         #expect(model.attention == [.read])
         #expect(model.initialTab == .read)
         // A notice never blocks: the reader is still ready.
@@ -237,7 +239,7 @@ import Testing
         let voiceOnly = model { $0.voiceError = "The last reading stopped because of a voice error." }
         #expect(voiceOnly.attention == [.read])
         #expect(voiceOnly.read.regionNotice == nil)
-        let regionOnly = model { $0.regionNotice = "Recent region readings timed out." }
+        let regionOnly = model { $0.regionNotice = "A recent region took too long. Wait a moment, then draw it again." }
         #expect(regionOnly.attention == [.read])
         #expect(regionOnly.read.voiceError == nil)
     }

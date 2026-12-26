@@ -114,14 +114,140 @@ struct CaptaloAppStateTests {
         }
     }
 
+    private let source = InputSource(pid: 0, bundleID: nil, focusedElement: nil)
+    private let region = RegionSelection(displayID: 0, globalRect: .zero, localRect: .zero, pixelSize: .zero)
+
+    private func deliver(_ outcome: CaptureOutcome, to state: CaptaloAppState) async {
+        let token = await state.requests.beginInput(kind: .region, source: source)
+        let result = await state.captureRegion(token, .selected(region)) { _, _ in outcome }
+        #expect(result == outcome)
+    }
+
+    @Test func firstTimeoutGivesPassiveAdviceUntilRecovery() async throws {
+        try await withState { state in
+            var opens = 0
+            state.onSetupRequired = { opens += 1 }
+            let message = "A recent region took too long. Wait a moment, then draw it again."
+            for count in 1...3 {
+                await deliver(.failed(.ocrTimedOut), to: state)
+                let model = PanelModel.make(state.panelInput)
+                #expect(model.read.regionNotice == message)
+                #expect(model.attention.contains(.read))
+                #expect(state.ocrFailures.consecutive == count)
+            }
+            for outcome: CaptureOutcome in [.failed(.ocrBusy), .nothingSelected, .cancelled] {
+                await deliver(outcome, to: state)
+                #expect(state.regionFailureNotice == message)
+                #expect(state.ocrFailures.consecutive == 3)
+            }
+            await deliver(.document([.paragraph("Recovered.")]), to: state)
+            #expect(state.regionFailureNotice == nil)
+            #expect(state.ocrFailures.consecutive == 0)
+            await deliver(.failed(.ocrTimedOut), to: state)
+            await deliver(.failed(.ocrFailed), to: state)
+            #expect(state.regionFailureNotice == nil)
+            await deliver(.failed(.ocrFailed), to: state)
+            #expect(state.regionFailureNotice == "Recent region readings could not be recognized.")
+            #expect(opens == 0)
+        }
+    }
+
+    @Test func supersededRegionCannotChangeThePanel() async throws {
+        try await withState { state in
+            var opens = 0
+            state.onSetupRequired = { opens += 1 }
+            let old = await state.requests.beginInput(kind: .region, source: source)
+            _ = state.requests.reserveStop()
+            let trust = !state.accessibility.isProcessTrusted()
+            state.accessibilityPermissionGranted = trust
+            let result = await state.captureRegion(old, .escapeUnavailable) { _, _ in
+                Issue.record("Capture after Esc failure")
+                return .cancelled
+            }
+            #expect(result == .failed(.overlayUnavailable))
+            #expect(state.accessibilityPermissionGranted == trust)
+            #expect(state.ocrFailures == OcrFailureCounter())
+            let timeout = await state.requests.beginInput(kind: .region, source: source)
+            _ = state.requests.sampleTicket()
+            state.recordRegionOutcome(.failed(.ocrTimedOut), for: timeout)
+            state.recordRegionOutcome(.document([]), for: old)
+            #expect(state.ocrFailures.lastCategory == .ocrTimedOut)
+            await deliver(.document([.paragraph("New result.")]), to: state)
+            state.recordRegionOutcome(.failed(.ocrTimedOut), for: timeout)
+            let last = await state.requests.beginInput(kind: .region, source: source)
+            state.requests.closeAdmission()
+            state.recordRegionOutcome(.failed(.captureTimedOut), for: last)
+            #expect(state.ocrFailures == OcrFailureCounter())
+            #expect(opens == 0)
+        }
+    }
+
+    @Test func onlyCurrentDenialRefreshesPermissionAndRequestsSetup() async throws {
+        try await withState { state in
+            var opens = 0
+            state.onSetupRequired = { opens += 1 }
+            state.readShortcutSet = false
+            let trusted = state.accessibility.isProcessTrusted()
+            state.accessibilityPermissionGranted = !trusted
+            let old = await state.requests.beginInput(kind: .selection, source: source)
+            let requests = state.requests
+            let result = await state.captureSelection(old) { _ in
+                _ = requests.reservePress()
+                return .permissionMissing
+            }
+            #expect(result == .permissionMissing)
+            #expect(state.accessibilityPermissionGranted == !trusted)
+            #expect(opens == 0)
+            let current = await requests.beginInput(kind: .selection, source: source)
+            _ = await state.captureSelection(current) { _ in .permissionMissing }
+            #expect(state.accessibilityPermissionGranted == trusted)
+            #expect(opens == 1)
+            state.requests.closeAdmission()
+            state.accessibilityPermissionGranted = !trusted
+            _ = await state.captureSelection(current) { _ in .permissionMissing }
+            #expect(state.accessibilityPermissionGranted == !trusted)
+            #expect(opens == 1)
+        }
+    }
+
+    @Test func lateVoiceDeliveryAfterQuitIsIgnored() async throws {
+        try await withState { state in
+            var opens = 0
+            state.onSetupRequired = { opens += 1 }
+            _ = state.requests.reservePress()
+            state.apply(.state(.ready))
+            #expect(state.voiceState == .ready)
+            opens = 0
+            let queued = Task { @MainActor in
+                state.requireSetup()
+                state.apply(.state(.damaged))
+                state.apply(.state(.failed))
+                state.apply(.secondInstance) { opens += 1 }
+                state.reportVoiceError()
+            }
+            state.requests.closeAdmission()
+            await queued.value
+            #expect(opens == 0)
+            #expect(state.voiceState == .ready)
+            #expect(state.lastReadingError == nil)
+        }
+    }
+
     @Test func overlayFailureOpensSetupAtOnce() async throws {
         try await withState { state in
             var opens = 0
             state.onSetupRequired = { opens += 1 }
-            state.recordRegionOutcome(.failed(.overlayUnavailable))
+            let token = await state.requests.beginInput(kind: .region, source: source)
+            let result = await state.captureRegion(token, .escapeUnavailable) { _, _ in .cancelled }
+            #expect(result == .failed(.overlayUnavailable))
             #expect(opens == 1)
             let notice = try #require(state.regionFailureNotice)
             #expect(notice.contains("Accessibility permission"))
+            await deliver(.nothingSelected, to: state)
+            #expect(state.regionFailureNotice == nil)
+            await deliver(.failed(.captureTimedOut), to: state)
+            #expect(opens == 2)
+            #expect(state.regionFailureNotice?.contains("screenshot") == true)
         }
     }
 
@@ -131,11 +257,11 @@ struct CaptaloAppStateTests {
             state.onSetupRequired = { opens += 1 }
             let threshold = try #require(OcrFailureCounter.threshold(for: .ocrFailed))
             for _ in 1..<threshold {
-                state.recordRegionOutcome(.failed(.ocrFailed))
+                await deliver(.failed(.ocrFailed), to: state)
                 #expect(state.regionFailureNotice == nil)
                 #expect(opens == 0)
             }
-            state.recordRegionOutcome(.failed(.ocrFailed))
+            await deliver(.failed(.ocrFailed), to: state)
             let notice = try #require(state.regionFailureNotice)
             #expect(notice.contains("could not be recognized"))
             #expect(opens == 0)

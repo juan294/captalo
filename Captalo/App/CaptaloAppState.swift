@@ -55,11 +55,11 @@ final class CaptaloAppState: ObservableObject {
         #endif
         let speechService = speechService
         let settings = readingSettings
-        return RequestCoordinator { _, content, finished in
+        return RequestCoordinator { [weak self] _, content, finished in
             let (voice, speed) = settings.current
             return speechService.makeSession(
                 content: content, voice: voice, speed: speed, finished: finished,
-                voiceError: { Task { @MainActor in CaptaloAppState.shared.reportVoiceError() } }
+                voiceError: { [weak self] in Task { @MainActor in self?.reportVoiceError() } }
             )
         }
     }()
@@ -74,7 +74,7 @@ final class CaptaloAppState: ObservableObject {
         CaptureCoordinator(
             ax: accessibility, menu: MenuCopyFinder(tree: AXMenuTree()), keys: KeyEventAdapter(), focus: accessibility,
             transaction: { ClipboardTransaction(pasteboard: SystemPasteboard(), lock: lock) },
-            isCurrent: { await requests.isCurrent($0) },
+            isCurrent: { requests.isCurrent($0) },
             sleep: { try? await Task.sleep(for: $0) }
         )
     }
@@ -113,7 +113,7 @@ final class CaptaloAppState: ObservableObject {
     /// Opens the settings panel when required setup is missing (launch, a
     /// failed press, a voice that needs attention). The one place that decides.
     func requireSetup() {
-        if !setup.isReady { onSetupRequired?() }
+        if !requests.isShutDown, !setup.isReady { onSetupRequired?() }
     }
 
     private func preferencesChanged() {

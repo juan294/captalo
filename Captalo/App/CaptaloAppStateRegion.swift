@@ -24,7 +24,7 @@ extension CaptaloAppState {
         let requests = self.requests
         // Ordered at the press, before the source lookup (VAL-01).
         let ticket = requests.reservePress()
-        Task.detached {
+        Task.detached { [state = self] in
             let source = accessibility.currentSourceOrNone()
             await requests.submit(ticket, kind: .region, source: source) { token in
                 // A newer press cancels this input: the overlay closes as a cancel.
@@ -33,46 +33,46 @@ extension CaptaloAppState {
                 } onCancel: {
                     Task { @MainActor in overlay.cancel() }
                 }
-                let selection: RegionSelection
-                switch result {
-                case let .selected(selected): selection = selected
-                case .cancelled: return .cancelled
-                case .escapeUnavailable:
-                    let outcome = CaptureOutcome.failed(.overlayUnavailable)
-                    PrivacyLog.record(RegionReader.event(for: outcome, elapsed: token.startedAt.duration(to: .now)))
-                    // The tap needs Accessibility, so a revoked grant is the likely cause.
-                    // Shown in the settings panel even while the grant still looks valid.
-                    await MainActor.run {
-                        let state = CaptaloAppState.shared
-                        state.refreshAccessibilityPermission()
-                        state.recordRegionOutcome(outcome)
-                    }
-                    return outcome
-                }
-                let outcome = await reader.read(token, selection)
-                await MainActor.run { CaptaloAppState.shared.recordRegionOutcome(outcome) }
-                return outcome
+                return await state.captureRegion(token, result, read: reader.read)
             }
         }
     }
 
-    /// Counts a region outcome. A failure surfaced after one occurrence (an
-    /// overlay that could not open, or a screenshot that never arrived, usually
-    /// a macOS screen-access prompt) opens the settings panel at once.
-    func recordRegionOutcome(_ outcome: CaptureOutcome) {
+    nonisolated func captureRegion(
+        _ token: InputToken, _ result: RegionOverlayController.Outcome,
+        read: @Sendable (InputToken, RegionSelection) async -> CaptureOutcome
+    ) async -> CaptureOutcome {
+        let outcome: CaptureOutcome
+        switch result {
+        case let .selected(selection):
+            outcome = await read(token, selection)
+        case .cancelled: return .cancelled
+        case .escapeUnavailable:
+            outcome = .failed(.overlayUnavailable)
+            PrivacyLog.record(RegionReader.event(for: outcome, elapsed: token.startedAt.duration(to: .now)))
+        }
+        await recordRegionOutcome(outcome, for: token)
+        return outcome
+    }
+
+    /// A newer press, Stop or Quit can arrive while a result waits for the main actor.
+    func recordRegionOutcome(_ outcome: CaptureOutcome, for token: InputToken) {
+        guard requests.isCurrent(token) else { return }
+        if outcome == .failed(.overlayUnavailable) { refreshAccessibilityPermission() }
         ocrFailures.record(outcome)
         if case let .failed(failure) = outcome, OcrFailureCounter.threshold(for: failure) == 1 {
             onSetupRequired?()
         }
     }
 
-    /// The region failure the Read pane shows: recognition failures after
-    /// three in a row; an overlay that could not open or a blocked screenshot at once.
+    static let regionTimeoutAdvice = "A recent region took too long. Wait a moment, then draw it again."
+
+    /// A timeout gives passive advice immediately without changing the recognition streak.
     var regionFailureNotice: String? {
-        switch ocrFailures.surfacedCategory {
+        if ocrFailures.lastCategory == .ocrTimedOut { return Self.regionTimeoutAdvice }
+        return switch ocrFailures.surfacedCategory {
         case .overlayUnavailable?: "The region overlay could not open because Cáptalo could not watch for Esc. Check the Accessibility permission, then try again."
         case .captureTimedOut?: "The screenshot for the last region reading did not arrive. If macOS asks whether Cáptalo may access your screen, answer it first: region presses do nothing until you do. Then press the region shortcut again."
-        case .ocrTimedOut?: "Recent region readings timed out."
         case .ocrFailed?: "Recent region readings could not be recognized."
         default: nil
         }
@@ -98,6 +98,6 @@ extension CaptaloAppState {
 
     nonisolated static func makeRegionReader(requests: RequestCoordinator) -> RegionReader {
         RegionReader(capturer: ScreenRegionCapturer(), recognizer: VisionRecognizer(),
-                     isCurrent: { await requests.isCurrent($0) })
+                     isCurrent: { requests.isCurrent($0) })
     }
 }

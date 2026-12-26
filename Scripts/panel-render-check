@@ -12,6 +12,7 @@ from pathlib import Path
 FIXTURES = [
     "read-ready",
     "read-preparing",
+    "read-region-timeout",
     "voice-ready",
     "voice-storage",
     "setup-all-set",

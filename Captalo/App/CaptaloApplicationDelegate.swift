@@ -59,6 +59,7 @@ final class CaptaloApplicationDelegate: NSObject, NSApplicationDelegate {
         if Self.isTestHost { return .terminateNow }
         #endif
         let requests = CaptaloAppState.shared.requests
+        requests.closeAdmission()
         Task {
             await requests.shutdown()
             sender.reply(toApplicationShouldTerminate: true)

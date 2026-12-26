@@ -36,13 +36,12 @@ public actor RequestCoordinator {
     private let makeSession: SessionFactory
     /// The newest reserved press. Reserved synchronously when a shortcut
     /// fires, so the order of presses is the order of reservations.
-    private let presses = Mutex((latest: UInt64(0), lastStop: UInt64(0)))
+    private let presses = Mutex((latest: UInt64(0), lastStop: UInt64(0), closed: false))
     private var lastStopGeneration: UInt64 { presses.withLock { $0.lastStop } }
     private var sessionGeneration: UInt64 = 0
     /// Owned input tasks by generation; the current generation's task is the pending input.
     private var inFlight: [UInt64: Task<Void, Never>] = [:]
     private var playing: Playing?
-    private var isShutDown = false
 
     public init(makeSession: @escaping SessionFactory) {
         self.makeSession = makeSession
@@ -50,8 +49,19 @@ public actor RequestCoordinator {
 
     public var currentSession: SessionToken? { playing?.token }
 
-    public func isCurrent(_ token: InputToken) -> Bool {
-        !isShutDown && token.inputGeneration == presses.withLock { $0.latest }
+    /// Quit closes admission before the asynchronous cleanup task can run.
+    public nonisolated func closeAdmission() {
+        presses.withLock { $0.closed = true }
+    }
+
+    public nonisolated var isShutDown: Bool { presses.withLock { $0.closed } }
+
+    public nonisolated func isCurrent(_ token: InputToken) -> Bool {
+        accepts(token.inputGeneration)
+    }
+
+    private nonisolated func accepts(_ generation: UInt64) -> Bool {
+        presses.withLock { !$0.closed && generation == $0.latest }
     }
 
     public func isCurrent(_ token: SessionToken) -> Bool {
@@ -107,7 +117,7 @@ public actor RequestCoordinator {
         source: InputSource,
         capture: @escaping @Sendable (InputToken) async -> CaptureOutcome
     ) -> InputToken? {
-        guard !isShutDown, ticket.inputGeneration == presses.withLock({ $0.latest }) else { return nil }
+        guard accepts(ticket.inputGeneration) else { return nil }
         let token = begin(ticket, kind: kind, source: source)
         let task = Task { [weak self] in
             let outcome = await capture(token)
@@ -165,7 +175,7 @@ public actor RequestCoordinator {
     /// a pending input untouched.
     public func play(text: String, ticket: PressTicket? = nil) async {
         let ticket = ticket ?? sampleTicket()
-        guard !isShutDown, ticket.inputGeneration >= lastStopGeneration else { return }
+        guard presses.withLock({ !$0.closed && ticket.inputGeneration >= $0.lastStop }) else { return }
         _ = await promote(.text(text), identity: ReadingIdentity(capturedText: text), generation: ticket.inputGeneration)
     }
 
@@ -185,7 +195,7 @@ public actor RequestCoordinator {
 
     /// Quit: cancel the pending input, let every open cleanup finish, stop the session.
     public func shutdown() async {
-        isShutDown = true
+        closeAdmission()
         inFlight.values.forEach { $0.cancel() }
         await waitForIdle()
         await stopPlaying()
@@ -209,7 +219,7 @@ public actor RequestCoordinator {
         await old?.handle.stop()
         // A newer resolution may have replaced this session while the old one
         // stopped: never start a handle that is no longer current.
-        guard playing?.token == token else { return .promoted(token) }
+        guard playing?.token == token, !isShutDown else { return .promoted(token) }
         await new.handle.start()
         if playing?.token != token { await new.handle.stop() }
         return .promoted(token)

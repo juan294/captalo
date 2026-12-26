@@ -280,6 +280,46 @@ final class InstrumentedPasteboard: PasteboardAccess {
         expectRestored(original)
     }
 
+    @Test(arguments: [false, true])
+    func stopAndQuitDuringCopy(quit: Bool) async {
+        let original = writeOriginal()
+        let log = EventLog()
+        let coordinator = makeCoordinator(log: log)
+        await coordinator.play(text: "Previous")
+        let copied = Gate()
+        let release = Gate()
+        let transaction = makeTransaction()
+        await coordinator.submit(coordinator.reservePress(), kind: .selection, source: sourceA) { token in
+            let result = await transaction.run(isCurrent: { coordinator.isCurrent(token) }, sourceUnchanged: { true }) {
+                await self.sourceCopy("Selected")
+                await copied.open()
+                await release.wait()
+                return true
+            }
+            #expect(result == .cancelled)
+            log.append("restored")
+            return .cancelled
+        }
+        await copied.wait()
+        let shutdown: Task<Void, Never>?
+        if quit {
+            shutdown = Task { await coordinator.shutdown() }
+            await eventually { coordinator.isShutDown }
+            #expect(coordinator.isShutDown)
+            #expect(log.events == ["start 1:Previous"])
+        } else {
+            shutdown = nil
+            await coordinator.stopReading(coordinator.reserveStop())
+            #expect(log.events == ["start 1:Previous", "stop 1:Previous"])
+        }
+        #expect(board.string(forType: .string) == "Selected")
+        await release.open()
+        if let shutdown { await shutdown.value } else { await coordinator.waitForIdle() }
+        expectRestored(original)
+        #expect(log.events == (quit ? ["start 1:Previous", "restored", "stop 1:Previous"]
+                                   : ["start 1:Previous", "stop 1:Previous", "restored"]))
+    }
+
     @Test func cleanupAuthorityGrantsNoOtherEffect() async {
         let original = writeOriginal()
         let current = Flag(true)

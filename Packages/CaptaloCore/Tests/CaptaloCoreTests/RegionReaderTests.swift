@@ -239,11 +239,16 @@ let words = [TranscriptItem(.paragraph("Read this region."), bounds: CGRect(x: 0
     @Test func secondPressWhileSlotHeldIsSilent() async {
         let recognizer = BlockedRecognizer(items: words, blocked: true)
         let slot = OCRSlot()
-        _ = await reader(BlockedCapturer(), recognizer, slot: slot, timeout: .milliseconds(30)).read(regionToken, selection)
+        let first = reader(BlockedCapturer(), recognizer, slot: slot, timeout: .milliseconds(50))
+        #expect(await first.read(regionToken, selection) == .failed(.ocrTimedOut))
         let capturer = BlockedCapturer()
-        #expect(await reader(capturer, BlockedRecognizer(items: words), slot: slot).read(regionToken, selection) == .failed(.ocrBusy))
+        let retry = reader(capturer, BlockedRecognizer(items: words), slot: slot)
+        #expect(await retry.read(regionToken, selection) == .failed(.ocrBusy))
         #expect(capturer.calls.withLock { $0 } == 0)
         await recognizer.gate.open()
+        await eventually { await !slot.isReserved }
+        #expect(await retry.read(regionToken, selection) == .document([.paragraph("Read this region.")]))
+        #expect(capturer.calls.withLock { $0 } == 1)
     }
 
     @Test func lateWorkerResultAfterTimeoutIsDiscarded() async {
@@ -252,7 +257,7 @@ let words = [TranscriptItem(.paragraph("Read this region."), bounds: CGRect(x: 0
         let coordinator = makeCoordinator(log: log)
         let slot = OCRSlot()
         let regionReader = RegionReader(capturer: BlockedCapturer(), recognizer: recognizer, slot: slot,
-                                        isCurrent: { await coordinator.isCurrent($0) }, timeout: .milliseconds(30))
+                                        isCurrent: { coordinator.isCurrent($0) }, timeout: .milliseconds(30))
         await coordinator.submit(coordinator.reservePress(), kind: .region, source: sourceA) { token in await regionReader.read(token, selection) }
         await coordinator.waitForIdle()
         await recognizer.gate.open()
@@ -425,7 +430,7 @@ struct ReadingPlayback: PlaybackSession {
             await gate.wait(); return .document([.paragraph("late region")])
         })
         let selection = await coordinator.beginInput(kind: .selection, source: sourceA)
-        #expect(await !coordinator.isCurrent(region))
+        #expect(!coordinator.isCurrent(region))
         _ = await coordinator.resolve(selection, .text("selected", layer: .accessibility))
         await gate.open()
         await coordinator.waitForIdle()

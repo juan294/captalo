@@ -27,6 +27,7 @@ struct PanelFixture {
     static let all: [PanelFixture] = [
         PanelFixture(name: "read-ready", tab: .read, input: ready),
         PanelFixture(name: "read-preparing", tab: .read, input: changed { $0.environment.voice = .checking }),
+        PanelFixture(name: "read-region-timeout", tab: .read, input: changed { $0.regionNotice = CaptaloAppState.regionTimeoutAdvice }),
         PanelFixture(name: "voice-ready", tab: .voice, input: ready),
         PanelFixture(name: "voice-storage", tab: .voice, input: changed { $0.environment.voice = .storageUnavailable }),
         PanelFixture(name: "setup-all-set", tab: .setup, input: ready),

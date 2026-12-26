@@ -13,7 +13,7 @@ extension CaptaloAppState {
 
     /// A second click can arrive after the panel has changed.
     func repairVoice(for displayedState: VoiceInstallState) {
-        guard displayedState == voiceState else { return }
+        guard !requests.isShutDown, displayedState == voiceState else { return }
         switch voiceState {
         case .storageUnavailable: prepareVoice()
         case .damaged, .failed, .installFailed: reinstallVoice()
@@ -35,6 +35,7 @@ extension CaptaloAppState {
     }
 
     func apply(_ result: SpeechService.PrepareResult, terminate: () -> Void = { NSApplication.shared.terminate(nil) }) {
+        guard !requests.isShutDown else { return }
         switch result {
         case .secondInstance:
             // Another Cáptalo owns the voice store; this instance exits and the first keeps running.
@@ -46,6 +47,7 @@ extension CaptaloAppState {
     }
 
     func reportVoiceError() {
+        guard !requests.isShutDown else { return }
         lastReadingError = "The last reading stopped because of a voice error."
         onSetupRequired?()
     }

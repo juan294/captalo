@@ -12,6 +12,7 @@ extension CaptaloAppState {
     /// prepared at launch is ignored (not a failure). The shortcut fired, so it
     /// is set: a failed press means the voice or the Accessibility permission.
     func pressCanSpeak() -> Bool {
+        guard !requests.isShutDown else { return false }
         let decision = PressGate.decide(voice: voiceState, cachedTrust: accessibilityPermissionGranted) {
             refreshAccessibilityPermission()
             return accessibilityPermissionGranted
@@ -39,19 +40,26 @@ extension CaptaloAppState {
         // The source is read off the main actor: a hung app cannot block the UI.
         // Without Accessibility trust there is no source; the coordinator then
         // returns .permissionMissing before any layer runs.
-        Task.detached {
+        Task.detached { [state = self] in
             let source = accessibility.currentSourceOrNone()
             await requests.submit(ticket, kind: .selection, source: source) { token in
-                let outcome = await capture(token)
-                if outcome == .permissionMissing {
-                    await MainActor.run {
-                        CaptaloAppState.shared.refreshAccessibilityPermission()
-                        CaptaloAppState.shared.requireSetup()
-                    }
-                }
-                return outcome
+                await state.captureSelection(token, using: capture)
             }
         }
+    }
+
+    nonisolated func captureSelection(
+        _ token: InputToken, using capture: @Sendable (InputToken) async -> CaptureOutcome
+    ) async -> CaptureOutcome {
+        let outcome = await capture(token)
+        if outcome == .permissionMissing {
+            await MainActor.run {
+                guard requests.isCurrent(token) else { return }
+                refreshAccessibilityPermission()
+                requireSetup()
+            }
+        }
+        return outcome
     }
 
     var isCaptureProbeActive: Bool {
