@@ -216,8 +216,8 @@ func layout(_ name: String, _ labels: [Label]) {
             let x = label.x + (variant ? (label.x < 850 ? -8 : 8) : 0)
             let y = label.y * (variant ? 0.98 : 1)
             let rect = CGRect(x: x, y: y, width: label.width, height: 400)
-            let frame = draw(label.text, in: rect, size: label.size - (variant ? 2 : 0), bold: label.bold,
-                             context: context, imageHeight: 1100, family: variant ? "Georgia" : "Helvetica")
+            let frame = draw(label.text, in: rect, size: label.size - (variant ? 1 : 0), bold: label.bold,
+                             context: context, imageHeight: 1100, family: variant ? "HelveticaNeue" : "Helvetica")
             precondition(CTFrameGetVisibleStringRange(frame).length == label.text.utf16.count, "\(name) clipped text")
             let lines = CTFrameGetLines(frame) as! [CTLine]
             var box = CGRect.null
