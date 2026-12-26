@@ -10,6 +10,7 @@ Usage: Scripts/offline-test --probe PATH --bundle DIR [--manifest Models.manifes
 """
 import argparse
 import datetime
+import fcntl
 import http.server
 import json
 import os
@@ -137,17 +138,39 @@ class Harness:
 
         registry = f"http://127.0.0.1:{self.port}"
         voices = ",".join(self.manifest["voices"])
-        fixture = str(ROOT / "Fixtures" / "speech-completeness.txt")
-        store = self.run / "store"
-        for label in ("fresh", "warm"):
+        fixture = ROOT / "Fixtures" / "speech-completeness.txt"
+        short = self.run / "short.txt"
+        short.write_text("It will be sunny tomorrow.")
+
+        def synthesize(directory, label, passage=short, *options, expected=0, reason=None):
             out = self.run / f"{label}.jsonl"
-            code = self.sandboxed("synthesize", "--bundle", str(self.bundle), "--store", str(store),
-                                  "--manifest", str(self.manifest_path), "--fixture", fixture, "--voices", voices,
-                                  "--registry", registry, "--out", str(out), label=label)
-            self.expect(code == 0, f"{label} store: every voice synthesized (exit {code})")
-            summaries = [json.loads(l) for l in out.read_text().splitlines() if '"summary"' in l] if out.exists() else []
-            self.expect(len(summaries) == len(self.manifest["voices"]) and all(s["outcome"] == "finished" for s in summaries),
-                        f"{label} store: {len(summaries)} voice summaries finished")
+            code = self.sandboxed("synthesize", "--bundle", str(self.bundle), "--store", str(directory),
+                                  "--manifest", str(self.manifest_path), "--fixture", str(passage), "--voices", voices,
+                                  "--registry", registry, "--out", str(out), *options, label=label)
+            self.expect(code == expected, f"{label}: expected exit {expected}, got {code}")
+            if expected:
+                message = (self.run / f"{label}.log").read_text()
+                self.expect(reason in message and not out.read_bytes(), f"{label}: refused before synthesis ({reason})")
+                return
+            summaries = [json.loads(line) for line in out.read_text().splitlines() if '"summary"' in line]
+            self.expect([s["voice"] for s in summaries] == self.manifest["voices"] and
+                        all(s["outcome"] == "finished" and s["units"] > 0 and s["playedExactlyOnceInOrder"]
+                            and s["textReassembles"] for s in summaries), f"{label}: both voices finished in order")
+
+        blocked = self.run / "blocked"
+        blocked.touch()
+        synthesize(blocked, "root-file", expected=3, reason="storageUnavailable")
+        blocked.unlink()
+        (blocked / ".consumer.lock").mkdir(parents=True)
+        synthesize(blocked, "lock-directory", expected=3, reason="storageUnavailable")
+
+        store = self.run / "store"
+        store.mkdir()
+        with (store / ".consumer.lock").open("w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            synthesize(store, "held-lock", expected=3, reason="secondInstance")
+        for label in ("fresh", "warm"):
+            synthesize(store, label, fixture)
 
         allowed = {f["path"] for f in self.manifest["files"]} | set(self.manifest.get("generated", []))
         extra = sorted(self.store_files(store) - allowed)
@@ -163,13 +186,13 @@ class Harness:
             else:
                 victim.write_bytes(b"x" * victim.stat().st_size)
             before = len(self.requests())
-            code = self.sandboxed("synthesize", "--bundle", str(self.bundle), "--store", str(copy),
-                                  "--manifest", str(self.manifest_path), "--fixture", fixture, "--voices", voices,
-                                  "--registry", registry, "--no-activate", "yes", "--out", str(self.run / f"{damage}.jsonl"),
-                                  label=f"damaged-{damage}")
-            # Exit 4 means the store failed validation and no engine was built.
-            self.expect(code == 4, f"damaged store ({damage}): refused before the engine (exit {code})")
+            synthesize(copy, f"damaged-{damage}", fixture, "--no-activate", "yes", expected=4, reason="store damaged")
             self.expect(len(self.requests()) == before, f"damaged store ({damage}): no registry request")
+            synthesize(copy, f"repair-{damage}")
+            restored = copy / (copy / "current").read_text().strip()
+            code = self.sandboxed("verify", "--models", str(restored), "--manifest", str(self.manifest_path),
+                                  label=f"verify-{damage}")
+            self.expect(code == 0, f"{damage}: repaired files match the manifest")
 
         self.expect(self.requests() == ["/control"], f"recorder saw only the control request ({self.requests()[:5]})")
         self.expect(not (self.home / ".cache").exists(), "run HOME has no .cache")

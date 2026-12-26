@@ -174,7 +174,7 @@ public struct PanelModel: Equatable, Sendable {
             voice: voicePane(input),
             setup: setupPane(input),
             build: input.build,
-            readPill: setup.isReady ? PanelPill(text: "Ready", kind: .positive) : PanelPill(text: "Needs setup", kind: .neutral),
+            readPill: readPill(setup, voice: env.voice),
             voicePill: voicePill(env.voice),
             setupPill: setupPill
         )
@@ -189,18 +189,32 @@ public struct PanelModel: Equatable, Sendable {
         }
     }
 
+    private static func readPill(_ setup: SetupState, voice: VoiceInstallState) -> PanelPill {
+        guard setup.isReady else { return PanelPill(text: "Needs setup", kind: .neutral) }
+        if voice == .checking { return voicePill(voice) }
+        return PanelPill(text: "Ready", kind: .positive)
+    }
+
     private static func voicePill(_ state: VoiceInstallState) -> PanelPill {
         switch state {
         case .ready: PanelPill(text: "Installed", kind: .positive)
         case .checking: PanelPill(text: "Preparing", kind: .pending)
-        case .damaged, .bundleInvalid, .installFailed, .failed: PanelPill(text: "Needs attention", kind: .neutral)
+        case .storageUnavailable, .damaged, .bundleInvalid, .installFailed, .failed:
+            PanelPill(text: "Needs attention", kind: .neutral)
         }
     }
 
     private static func readPane(_ input: PanelInput) -> ReadPaneModel {
-        let notice = input.shortcutRejection ?? (input.environment.readShortcutSet
-            ? "If a shortcut does nothing, another app may use it. Choose another."
-            : "Choose a shortcut to read the selected text: click Record, then hold ⌘, ⌥ or ⌃ and press a key.")
+        let notice: String
+        if let rejection = input.shortcutRejection {
+            notice = rejection
+        } else if !input.environment.readShortcutSet {
+            notice = "Choose a shortcut to read the selected text: click Record, then hold ⌘, ⌥ or ⌃ and press a key."
+        } else if input.environment.voice == .checking {
+            notice = "Try Read again when the voice is ready."
+        } else {
+            notice = "If a shortcut does nothing, another app may use it. Choose another."
+        }
         let selected = ReadingPreferences.snap(input.speed)
         return ReadPaneModel(
             selection: ShortcutSlot(keycaps: ShortcutKeycaps.labels(description: input.readShortcut)),

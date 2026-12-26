@@ -36,7 +36,7 @@ extension CaptaloAppState {
             setSpeed: { [self] in setSpeed($0) },
             setVoice: { [self] in setVoice($0) },
             playSample: { [self] in playSample($0) },
-            repairVoice: { [self] in reinstallVoice() },
+            repairVoice: { [self, voiceState] in repairVoice(for: voiceState) },
             openAccessibilitySettings: { [self] in openAccessibilitySettings() },
             requestScreenRecording: { [self] in requestScreenRecording() },
             setLaunchAtLogin: { [self] in setLaunchAtLogin($0) },

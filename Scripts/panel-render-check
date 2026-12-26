@@ -11,7 +11,9 @@ from pathlib import Path
 
 FIXTURES = [
     "read-ready",
+    "read-preparing",
     "voice-ready",
+    "voice-storage",
     "setup-all-set",
     "setup-permission-missing",
     "read-shortcut-unset",

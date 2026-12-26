@@ -11,9 +11,18 @@ extension CaptaloAppState {
         Task { apply(await service.prepare()) }
     }
 
-    /// "Reinstall voice" in the settings panel. A playing reading ends first
-    /// with a voice error, so its lease is released before the repair.
-    func reinstallVoice() {
+    /// A second click can arrive after the panel has changed.
+    func repairVoice(for displayedState: VoiceInstallState) {
+        guard displayedState == voiceState else { return }
+        switch voiceState {
+        case .storageUnavailable: prepareVoice()
+        case .damaged, .failed, .installFailed: reinstallVoice()
+        case .checking, .ready, .bundleInvalid: break
+        }
+    }
+
+    /// Release a playing reading's lease before reinstalling.
+    private func reinstallVoice() {
         let wasReading = speechService.isReading
         voiceState = .checking
         let service = speechService
@@ -25,11 +34,11 @@ extension CaptaloAppState {
         }
     }
 
-    func apply(_ result: SpeechService.PrepareResult) {
+    func apply(_ result: SpeechService.PrepareResult, terminate: () -> Void = { NSApplication.shared.terminate(nil) }) {
         switch result {
         case .secondInstance:
             // Another Cáptalo owns the voice store; this instance exits and the first keeps running.
-            NSApplication.shared.terminate(nil)
+            terminate()
         case let .state(state):
             voiceState = state
             requireSetup()

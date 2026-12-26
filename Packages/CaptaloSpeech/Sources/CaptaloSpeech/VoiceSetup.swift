@@ -39,9 +39,13 @@ public final class VoiceSetup: Sendable {
     /// - Parameter bundleModels: the app bundle's voice files to install or
     ///   repair from; nil uses the existing store only (a damaged store is refused).
     public func prepare(bundleModels: URL?) async -> Result {
-        guard holdsConsumerLock() else {
-            PrivacyLog.record(.secondInstance)
-            return .secondInstance
+        do {
+            guard try holdsConsumerLock() else {
+                PrivacyLog.record(.secondInstance)
+                return .secondInstance
+            }
+        } catch {
+            return .state(.storageUnavailable)
         }
         let directory: URL
         if let bundleModels {
@@ -70,12 +74,10 @@ public final class VoiceSetup: Sendable {
         return await prepare(bundleModels: bundleModels)
     }
 
-    private func holdsConsumerLock() -> Bool {
-        consumer.withLock { lock in
-            if lock != nil { return true }
-            guard let acquired = try? FileLock.tryAcquire(store.consumerLockURL) else { return false }
-            lock = acquired
-            return true
+    private func holdsConsumerLock() throws -> Bool {
+        try consumer.withLock { lock in
+            if lock == nil { lock = try FileLock.tryAcquire(store.consumerLockURL) }
+            return lock != nil
         }
     }
 }

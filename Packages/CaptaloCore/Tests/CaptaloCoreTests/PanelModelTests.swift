@@ -41,7 +41,7 @@ import Testing
 
     @Test func voicePillFollowsInstallState() {
         #expect(model { $0.environment.voice = .checking }.pill(for: .voice) == PanelPill(text: "Preparing", kind: .pending))
-        for state in [VoiceInstallState.damaged, .bundleInvalid, .installFailed(needBytes: 1), .failed] {
+        for state in [VoiceInstallState.damaged, .storageUnavailable, .bundleInvalid, .installFailed(needBytes: 1), .failed] {
             #expect(model { $0.environment.voice = state }.pill(for: .voice)
                 == PanelPill(text: "Needs attention", kind: .neutral))
         }
@@ -68,6 +68,7 @@ import Testing
 
     @Test func voiceStatesShowRepair() {
         let cases: [(VoiceInstallState, String, String?)] = [
+            (.storageUnavailable, "Cáptalo can’t access its voice files. Check folder access, then try again.", "Retry"),
             (.damaged, "Voice files are damaged. Reinstall voice.", "Reinstall voice"),
             (.failed, "The voice could not start.", "Reinstall voice"),
             (.installFailed(needBytes: 95_000_001), "Cáptalo needs 96 MB free to install its voice.", "Retry"),
@@ -91,7 +92,29 @@ import Testing
         #expect(model.voice.repairLabel == nil)
         #expect(model.attention.isEmpty)
         #expect(model.initialTab == .read)
-        #expect(model.pill(for: .read) == PanelPill(text: "Ready", kind: .positive))
+        #expect(model.pill(for: .read) == PanelPill(text: "Preparing", kind: .pending))
+        #expect(model.read.shortcutNotice == "Try Read again when the voice is ready.")
+    }
+
+    @Test func preparationKeepsRequiredSetupAndShortcutInstructions() {
+        let missing = model {
+            $0.environment.voice = .checking
+            $0.environment.readShortcutSet = false
+            $0.readShortcut = nil
+        }
+        #expect(missing.pill(for: .read) == PanelPill(text: "Needs setup", kind: .neutral))
+        #expect(missing.read.shortcutNotice.hasPrefix("Choose a shortcut"))
+        let rejected = model {
+            $0.environment.voice = .checking
+            $0.shortcutRejection = "This shortcut is taken."
+        }
+        #expect(rejected.read.shortcutNotice == "This shortcut is taken.")
+        let untrusted = model {
+            $0.environment.voice = .checking
+            $0.environment.accessibilityTrusted = false
+        }
+        #expect(untrusted.initialTab == .setup)
+        #expect(untrusted.pill(for: .read).text == "Needs setup")
     }
 
     @Test func readyVoiceListsVoicesWithTheOneInUse() {

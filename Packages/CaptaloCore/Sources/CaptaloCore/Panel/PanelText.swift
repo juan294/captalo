@@ -37,7 +37,7 @@ extension VoiceInstallState {
     public var repairLabel: String? {
         switch self {
         case .damaged, .failed: "Reinstall voice"
-        case .installFailed: "Retry"
+        case .storageUnavailable, .installFailed: "Retry"
         case .checking, .ready, .bundleInvalid: nil
         }
     }
@@ -46,6 +46,7 @@ extension VoiceInstallState {
         switch self {
         case .checking: "Preparing local voice..."
         case .ready: "Voice ready"
+        case .storageUnavailable: "Cáptalo can’t access its voice files. Check folder access, then try again."
         case .damaged: "Voice files are damaged. Reinstall voice."
         case .bundleInvalid: "The voice in this copy of Cáptalo is damaged. Reinstall Cáptalo."
         case let .installFailed(need): "Cáptalo needs \(Int((Double(need) / 1_000_000).rounded(.up))) MB free to install its voice."

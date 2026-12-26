@@ -35,6 +35,15 @@ import Testing
         #expect(state.requiredMissing.isEmpty)
     }
 
+    @Test func inaccessibleStoreBlocksReadUntilRetrySucceeds() {
+        var env = ready
+        env.voice = .storageUnavailable
+        #expect(SetupState.evaluate(env).requiredMissing == [.voice])
+        #expect(PressGate.decide(voice: env.voice, cachedTrust: true) { true } == .requireSetup)
+        env.voice = .ready
+        #expect(PressGate.decide(voice: env.voice, cachedTrust: true) { true } == .proceed)
+    }
+
     @Test func missingScreenRecordingDoesNotRequireSetup() {
         let state = SetupState.evaluate(ready)
         #expect(state.isReady)

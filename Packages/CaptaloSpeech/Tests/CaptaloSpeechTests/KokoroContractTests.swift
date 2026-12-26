@@ -25,6 +25,28 @@ import Testing
         return (setup.synthesizer, manifest, root)
     }
 
+    @Test(arguments: [true, false])
+    func retryAcquiresStoreAfterAccessReturns(rootIsFile: Bool) async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let store = ModelStore(root: root)
+        let manifest = try ModelManifest.load(from: Self.manifestURL)
+        let setup = VoiceSetup(store: store, manifest: manifest)
+        defer { try? FileManager.default.removeItem(at: root) }
+        if rootIsFile {
+            try Data().write(to: root)
+        } else {
+            try FileManager.default.createDirectory(at: store.consumerLockURL, withIntermediateDirectories: true)
+        }
+        #expect(await setup.prepare(bundleModels: Self.models) == .state(.storageUnavailable))
+        try FileManager.default.removeItem(at: rootIsFile ? root : store.consumerLockURL)
+        try #require(await setup.prepare(bundleModels: Self.models) == .state(.ready))
+        let audio = try await setup.synthesizer.synthesize("Try again.", voice: manifest.voices[0], speed: 1)
+        #expect(!audio.samples.isEmpty)
+        await setup.synthesizer.stop()
+        #expect(try FileLock.tryAcquire(store.consumerLockURL) == nil)
+        withExtendedLifetime(setup) {}
+    }
+
     @Test func unpunctuated400CharacterUnitStaysWithinTheLimitOrSplits() async throws {
         let (synthesizer, manifest, root) = try await engine()
         defer { try? FileManager.default.removeItem(at: root) }

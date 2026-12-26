@@ -251,6 +251,29 @@ struct Fixture {
         }
     }
 
+    @Test(arguments: [true, false])
+    func inaccessibleStoreIsNotAnotherConsumer(rootIsFile: Bool) async throws {
+        let f = try Fixture()
+        defer { f.cleanup() }
+        let files = FaultyFiles()
+        let store = ModelStore(root: f.root, files: files)
+        if rootIsFile {
+            try Data("obstruction".utf8).write(to: f.root)
+        } else {
+            try FileManager.default.createDirectory(at: store.consumerLockURL, withIntermediateDirectories: true)
+        }
+        let setup = VoiceSetup(store: store, manifest: f.manifest)
+        for _ in 0..<2 {
+            let result = await setup.prepare(bundleModels: f.bundle)
+            #expect(result == .state(.storageUnavailable))
+            #expect(files.copies.withLock { $0 } == 0)
+        }
+        try FileManager.default.removeItem(at: rootIsFile ? f.root : store.consumerLockURL)
+        let other = try #require(try FileLock.tryAcquire(store.consumerLockURL))
+        #expect(await setup.prepare(bundleModels: f.bundle) == .secondInstance)
+        withExtendedLifetime(other) {}
+    }
+
     @Test func secondConsumerCannotTakeStoreLock() throws {
         let f = try Fixture(); defer { f.cleanup() }
         let store = ModelStore(root: f.root)

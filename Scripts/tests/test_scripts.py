@@ -32,7 +32,6 @@ def load(name):
 signing = load("signing-identity")
 install = load("install")
 log_audit = load("log-audit")
-panel_render_check = load("panel-render-check")
 
 
 class SigningIdentityTests(unittest.TestCase):
@@ -467,8 +466,12 @@ class PanelRenderCheckTests(unittest.TestCase):
         return b"\x89PNG\r\n\x1a\n" + (13).to_bytes(4, "big") + b"IHDR" + width.to_bytes(4, "big") + height.to_bytes(4, "big")
 
     def render(self, directory):
-        for name in panel_render_check.expected_names():
-            (Path(directory) / name).write_bytes(self.png(880, 1080))
+        fixtures = ("read-ready", "read-preparing", "voice-ready", "voice-storage", "setup-all-set",
+                    "setup-permission-missing", "read-shortcut-unset", "read-all-notices",
+                    "voice-damaged", "setup-recording-requested")
+        for name in fixtures:
+            for scheme in ("dark", "light"):
+                (Path(directory) / f"{name}-{scheme}.png").write_bytes(self.png(880, 1080))
 
     def run_script(self, directory):
         return subprocess.run([sys.executable, str(SCRIPTS / "panel-render-check"), str(directory)],
@@ -479,7 +482,7 @@ class PanelRenderCheckTests(unittest.TestCase):
             self.render(directory)
             result = self.run_script(directory)
             self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertIn("16 images at 880x1080", result.stdout)
+            self.assertIn("20 images at 880x1080", result.stdout)
 
     def test_missing_image_fails_and_is_named(self):
         with tempfile.TemporaryDirectory() as directory:

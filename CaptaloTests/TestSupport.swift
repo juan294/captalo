@@ -3,7 +3,8 @@ import Testing
 
 /// ReadingPreferencesTests (D29) deletes the disposable domain out of process
 /// so cfprefsd does not rewrite it after in-process teardown.
-func withSuite(_ body: (UserDefaults) throws -> Void) throws {
+@MainActor
+func withSuite(_ body: @MainActor (UserDefaults) async throws -> Void) async throws {
     let name = "com.thecreativetoken.captalo.tests." + UUID().uuidString
     let defaults = try #require(UserDefaults(suiteName: name))
     defer {
@@ -29,5 +30,5 @@ func withSuite(_ body: (UserDefaults) throws -> Void) throws {
         }
         #expect(!FileManager.default.fileExists(atPath: plist.path), "disposable plist left behind")
     }
-    try body(defaults)
+    try await body(defaults)
 }

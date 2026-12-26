@@ -39,7 +39,7 @@ final class CaptaloAppState: ObservableObject {
     @Published var lastReadingError: String?
     @Published var accessibilityPermissionGranted: Bool
 
-    let speechService = SpeechService()
+    let speechService: SpeechService
     /// Where speed and voice persist (the app's standard domain).
     let defaults: UserDefaults
     /// Voice and speed as the reading pipeline sees them (read off the main actor).
@@ -99,8 +99,9 @@ final class CaptaloAppState: ObservableObject {
     /// Shows the settings panel.
     var onSetupRequired: (() -> Void)?
 
-    init(defaults: UserDefaults) {
+    init(defaults: UserDefaults, speechService: SpeechService = SpeechService()) {
         self.defaults = defaults
+        self.speechService = speechService
         screenRecordingRequest = ScreenRecordingRequest(defaults: defaults)
         accessibilityPermissionGranted = accessibility.isProcessTrusted()
         let saved = ReadingPreferences.load(from: defaults, voices: speechService.voices)

@@ -15,8 +15,7 @@ nonisolated final class SpeechService: Sendable {
     private let sink = AVAudioSink()
     private let current = CurrentReading()
 
-    init(bundle: Bundle = .main) {
-        let store = ModelStore()
+    init(bundle: Bundle = .main, store: ModelStore = ModelStore()) {
         self.store = store
         manifest = bundle.url(forResource: "Models.manifest", withExtension: "json").flatMap { try? ModelManifest.load(from: $0) }
         bundleModels = bundle.resourceURL?.appendingPathComponent("Models", isDirectory: true)

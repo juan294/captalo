@@ -2,6 +2,8 @@
 public enum VoiceInstallState: Equatable, Sendable {
     case checking
     case ready
+    /// The consumer lock could not be opened. Retry without reinstalling.
+    case storageUnavailable
     /// "Voice files are damaged. Reinstall voice."
     case damaged
     /// The app bundle itself fails validation: "Reinstall Cáptalo".
